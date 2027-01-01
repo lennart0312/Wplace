@@ -6,7 +6,7 @@ import Overlay from './Overlay.js';
 import Observers from './observers.js';
 import ApiManager from './apiManager.js';
 import TemplateManager from './templateManager.js';
-import { debugLog, canvasPosToLatLng, getDebugLoggingEnabled, saveDebugLoggingEnabled, formatGermanDateTime, formatDuration } from './utils.js';
+import { debugLog, canvasPosToLatLng, getDebugLoggingEnabled, saveDebugLoggingEnabled, formatGermanDateTime, formatDaysUntil } from './utils.js';
 import pixelTracker from './pixelTracker.js';
 import { initSteveTools, createHideDoneButton, reloadMapTiles } from './steveTools.js';
 import { initPanelLayout } from './panelLayout.js';
@@ -9817,8 +9817,9 @@ function updateMiniTracker() {
   `;
   
   // LAYOUT CSS GRID - HTML LIMPO
+  let trackerHtml;
   if (totalRequired === 0) {
-    tracker.innerHTML = `
+    trackerHtml = `
       <div class="tracker-title">📊 Template Progress: 0%</div>
       <div class="tracker-pixels">0 / 0 pixels painted</div>
       <div class="tracker-progress">
@@ -9827,7 +9828,7 @@ function updateMiniTracker() {
       <div class="tracker-left">0 Pixels Left</div>
     `;
   } else {
-    tracker.innerHTML = `
+    trackerHtml = `
       <div class="tracker-title">📊 Template Progress: ${progressPercentage}%</div>
       <div class="tracker-pixels">${totalPainted.toLocaleString()} / ${totalRequired.toLocaleString()} pixels painted</div>
       <div class="tracker-progress">
@@ -9836,6 +9837,12 @@ function updateMiniTracker() {
       <div class="tracker-left">${totalNeedCrosshair.toLocaleString()} Pixels Left</div>
     `;
   }
+  // Replace everything except the finish estimate: it stays attached, so an open
+  // dropdown or a focused input survives the frequent re-renders
+  for (const child of [...tracker.children]) {
+    if (child.id !== 'bm-eta-box') child.remove();
+  }
+  tracker.insertAdjacentHTML('afterbegin', trackerHtml);
   
   // Aplicar estilos CSS às classes - SLATE THEME COMPACT (fixed styles)
   const style = document.createElement('style');
@@ -9912,7 +9919,7 @@ function updateMiniTracker() {
 }
 
 /** Feature: estimated finish date.
- * Adds (once) a small box under the mini tracker with a player count (1-20) and a target %.
+ * Adds (once) a row at the bottom of the mini tracker with a player count (1-20) and a target %.
  * Assumes every player places 1 pixel per cooldown (30s by default, or the cooldown from /me)
  * without ever running out of charges.
  * @param {HTMLElement} tracker - the mini tracker element
@@ -9921,15 +9928,14 @@ function updateMiniTracker() {
  * @since 1.1.0 (Steve Marble)
  */
 function updateFinishEstimate(tracker, painted, required) {
-  if (!tracker || !tracker.parentNode) return;
-  let box = document.getElementById('bm-eta-box');
+  if (!tracker) return;
+  let box = tracker.querySelector('#bm-eta-box');
   if (!box) {
     box = document.createElement('div');
     box.id = 'bm-eta-box';
     box.style.cssText = `
-      background: linear-gradient(135deg, #1e293b, #334155);
-      border: 1px solid #475569; border-radius: 12px; padding: 10px 14px; margin-top: 6px;
-      color: #f1f5f9; font-size: 0.8rem; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: 100%;
+      grid-row: 5; border-top: 1px solid #475569; padding-top: 8px; margin-top: 2px;
+      color: #f1f5f9; font-size: 0.8rem; display: flex; flex-direction: column; gap: 6px; min-width: 0;
     `;
     const savedPlayers = Math.max(1, Math.min(20, parseInt(localStorage.getItem('bmEtaPlayers') || '1', 10) || 1));
     const savedTarget = Math.max(1, Math.min(100, parseFloat(localStorage.getItem('bmEtaTarget') || '100') || 100));
@@ -9937,14 +9943,13 @@ function updateFinishEstimate(tracker, painted, required) {
     let options = '';
     for (let i = 1; i <= 20; i++) options += `<option value="${i}" ${i === savedPlayers ? 'selected' : ''}>${i} Spieler</option>`;
     box.innerHTML = `
-      <div style="font-weight:700;">⏱️ Fertig-Schätzung</div>
-      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-        <select id="bm-eta-players" style="background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">${options}</select>
+      <div style="display:flex; gap:5px; align-items:center;">
+        <select id="bm-eta-players" style="min-width:0; flex:0 1 auto; background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">${options}</select>
         <span>Ziel</span>
-        <input id="bm-eta-target" type="number" min="1" max="100" step="0.1" value="${savedTarget}" style="width:62px; background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">
+        <input id="bm-eta-target" type="number" min="1" max="100" step="0.1" value="${savedTarget}" style="width:42px; flex:none; text-align:center; appearance:textfield; -moz-appearance:textfield; background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">
         <span>%</span>
-        <label title="Flagge des Landes, in dem du malst, ausgerüstet: 10% der gesetzten Pixel kommen als Ladungen zurück" style="display:flex; align-items:center; gap:3px; cursor:pointer;">
-          <input id="bm-eta-flag" type="checkbox" ${savedFlag ? 'checked' : ''}> 🏳️ Flagge (+10%)
+        <label title="Flaggen-Bonus: Flagge des Landes, in dem du malst, ausgerüstet. 10% der gesetzten Pixel kommen als Ladungen zurück" style="display:flex; align-items:center; gap:3px; margin-left:auto; white-space:nowrap; cursor:pointer;">
+          <input id="bm-eta-flag" type="checkbox" ${savedFlag ? 'checked' : ''}> 🏳️ +10%
         </label>
       </div>
       <div id="bm-eta-result" style="color:#a7f3d0; font-weight:600; line-height:1.35;"></div>
@@ -9957,11 +9962,10 @@ function updateFinishEstimate(tracker, painted, required) {
     flagEl.addEventListener('change', () => { localStorage.setItem('bmEtaFlag', String(flagEl.checked)); updateMiniTracker(); });
     // Stop wplace hotkeys while typing
     targetEl.addEventListener('keydown', (e) => e.stopPropagation());
+    tracker.appendChild(box);
   }
-  // Keep the box directly below the tracker
-  if (box.previousSibling !== tracker) {
-    tracker.parentNode.insertBefore(box, tracker.nextSibling);
-  }
+  // One line in the normal panel; the narrow tracker of the minimized panel has to wrap
+  box.firstElementChild.style.flexWrap = tracker.style.width === '100%' ? 'nowrap' : 'wrap';
 
   const resultEl = box.querySelector('#bm-eta-result');
   const players = Math.max(1, Math.min(20, parseInt(box.querySelector('#bm-eta-players').value, 10) || 1));
@@ -9982,10 +9986,10 @@ function updateFinishEstimate(tracker, painted, required) {
   const flag = !!box.querySelector('#bm-eta-flag')?.checked;
   const rateFactor = flag ? 1 / 0.9 : 1;
   const ms = needed * cooldownMs / players / rateFactor;
-  const perDay = Math.round(86400000 / cooldownMs * players * rateFactor);
+  const finish = new Date(Date.now() + ms);
   resultEl.innerHTML = `
-    ${formatGermanDateTime(new Date(Date.now() + ms))}<br>
-    <span style="color:#94a3b8; font-weight:500;">noch ${needed.toLocaleString()} px · ${formatDuration(ms)} · ${perDay.toLocaleString()} px/Tag (1 px / ${Math.round(cooldownMs / 1000)}s pro Spieler${flag ? ' + 10% Flaggen-Bonus' : ''})</span>
+    <div style="font-size:1rem; font-weight:700; letter-spacing:-0.02em;">${formatGermanDateTime(finish)}</div>
+    <div style="color:#94a3b8; font-weight:500;">${formatDaysUntil(finish)}</div>
   `;
 }
 

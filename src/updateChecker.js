@@ -3,7 +3,7 @@
  * @since 1.3.2 (Steve Marble)
  */
 
-const FALLBACK_URL = 'https://raw.githubusercontent.com/Veloo02/Wplace/main/dist/SteveMarble.user.js';
+const FALLBACK_URL = 'https://raw.githubusercontent.com/lennart0312/Wplace/main/dist/SteveMarble.user.js';
 const CHECK_EVERY_MS = 30 * 60 * 1000;
 
 /** URL the script updates from (the @downloadURL / @updateURL of the installed script) */

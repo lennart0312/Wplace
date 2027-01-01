@@ -212,7 +212,9 @@ div:has(> #bm-button-teleport) {
   font-size: small;
 }
 
-/* Removes scroll bar on tile & pixel input fields */
+/* Removes scroll bar on tile, pixel & finish estimate input fields */
+#bm-eta-target::-webkit-outer-spin-button,
+#bm-eta-target::-webkit-inner-spin-button,
 #bm-contain-coords input[type="number"]::-webkit-outer-spin-button,
 #bm-contain-coords input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
@@ -385,6 +387,7 @@ input[type="file"][id*="template"] {
   background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(16, 185, 129, 0.1));
   opacity: 0;
   transition: opacity 0.2s ease;
+  pointer-events: none; /* Keep the controls and the title below it clickable */
 }
 
 #bm-mini-tracker:hover:before {
