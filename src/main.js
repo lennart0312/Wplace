@@ -8,7 +8,7 @@ import ApiManager from './apiManager.js';
 import TemplateManager from './templateManager.js';
 import { debugLog, canvasPosToLatLng, getDebugLoggingEnabled, saveDebugLoggingEnabled, formatGermanDateTime, formatDaysUntil } from './utils.js';
 import pixelTracker from './pixelTracker.js';
-import { initSteveTools, createHideDoneButton, reloadMapTiles } from './steveTools.js';
+import { initSteveTools, toggleTemplatePause, createHideDoneButton, reloadMapTiles } from './steveTools.js';
 import { initPanelLayout } from './panelLayout.js';
 import { initUpdateChecker } from './updateChecker.js';
 import { findMap, openTemplateEditor } from './templateEditor.js';
@@ -19,7 +19,7 @@ if (typeof window !== 'undefined') {
   window.getDebugLoggingEnabled = getDebugLoggingEnabled;
 }
 import * as icons from './icons.js';
-import { initializeTileRefreshPause, toggleTileRefreshPause, isTileRefreshPaused, getCachedTileCount, getSmartCacheStats, toggleSmartTileCache, notifyCanvasChange } from './tileManager.js';
+import { initializeTileRefreshPause, isTileRefreshPaused, getSmartCacheStats, toggleSmartTileCache, notifyCanvasChange } from './tileManager.js';
 import * as Settings from './settingsManager.js';
 import { getDragModeEnabled, saveDragModeEnabled } from './settingsManager.js';
 import {
@@ -1429,7 +1429,7 @@ migrateAndValidateStorage()
 
 buildOverlayMain(); // Builds the main overlay
 
-// Pause tiles functionality is now integrated into the main UI through buildOverlayMain()
+// The pause switch is in the Steve Tools panel (toggleTemplatePause)
 
 // Initialize tile refresh pause system
 initializeTileRefreshPause(templateManager);
@@ -1588,7 +1588,7 @@ function observeOpacityButton() {
         mapButton.onclick = function() {
             // A paused tile refresh freezes the old tiles, so the error map could never change: resume
             if (isTileRefreshPaused()) {
-                document.querySelector('#bm-button-pause-tiles')?.click();
+                toggleTemplatePause();
             }
             import('./tileManager.js').then(tm => tm.invalidateCacheForSettingsChange?.());
             setErrorMapIncludeMissing(true);
@@ -1843,9 +1843,10 @@ function clearAllStorage(instance) {
  * @param {string} message - The message to display
  * @param {Function} onConfirm - Callback function to execute when confirmed
  * @param {Function} onCancel - Optional callback function to execute when cancelled
+ * @param {string} confirmLabel - Text of the confirm button
  * @since 1.0.0
  */
-function showCustomConfirmDialog(title, message, onConfirm, onCancel = null) {
+function showCustomConfirmDialog(title, message, onConfirm, onCancel = null, confirmLabel = 'Delete') {
   // Inject confirm dialog styles if not already present
   if (!document.getElementById('bm-confirm-dialog-styles')) {
     const styleSheet = document.createElement('style');
@@ -2075,7 +2076,7 @@ function showCustomConfirmDialog(title, message, onConfirm, onCancel = null) {
     // Confirm button
     const confirmBtn = document.createElement('button');
     confirmBtn.className = 'bmcd-btn bmcd-btn-danger';
-    confirmBtn.textContent = 'Delete';
+    confirmBtn.textContent = confirmLabel;
     
     confirmBtn.addEventListener('click', () => {
       document.body.removeChild(overlay);
@@ -4279,17 +4280,41 @@ function getFreeTemplateName(name) {
   return free;
 }
 
+/** Fallback when the map was not found: places the picture as it is at the coordinates of the panel
+ * @since 1.6.0
+ */
+function placeWithoutMap(instance, file) {
+  const inputs = ['#bm-input-tx', '#bm-input-ty', '#bm-input-px', '#bm-input-py'].map(id => document.querySelector(id)); // full ids: the build renames them
+  if (inputs.some(el => el.value.trim() === '' || !el.checkValidity())) {
+    instance.handleDisplayError('Die Karte wurde nicht gefunden. Lade die Seite neu, oder trage oben die Koordinaten ein und klicke nochmal auf Upload Template (dann ohne Vorschau).');
+    return;
+  }
+  const coords = inputs.map(el => Number(el.value));
+  showCustomConfirmDialog(
+    'Karte nicht gefunden',
+    `Das Bild kann nicht auf der Karte angezeigt werden. Neu laden hilft meistens.\n\nSoll es stattdessen ohne Vorschau und in Originalgröße bei Tile ${coords[0]}, ${coords[1]} · Pixel ${coords[2]}, ${coords[3]} angelegt werden?`,
+    () => {
+      createTemplateFromPicture(file, getFreeTemplateName(file.name.replace(/\.[^/.]+$/, '')), coords).catch((error) => {
+        console.error('[Steve Marble] could not create the template', error);
+        instance.handleDisplayError(`Template konnte nicht angelegt werden: ${error.message}`);
+      });
+    },
+    null,
+    'Anlegen'
+  );
+}
+
 /** Opens the picture on the map, where it can be moved, resized and converted to the wplace colors
  * @since 1.4.0
  */
-async function startTemplateEditor(instance, file, coords) {
+async function startTemplateEditor(instance, file) {
   if (!await findMap()) {
-    instance.handleDisplayError('Die Karte wurde nicht gefunden. Lade die Seite neu, oder trage die Koordinaten ein und klicke auf Create (ohne Vorschau).');
+    placeWithoutMap(instance, file);
     return;
   }
   openTemplateEditor({
     file,
-    coords,
+    coords: null, // middle of the screen
     extraColorsBitmap: apiManager.extraColorsBitmap,
     getSelectedPixel: () => apiManager.coordsTilePixel,
     onCreate: (blob, name, coords) => createTemplateFromPicture(blob, getFreeTemplateName(name), coords)
@@ -4339,9 +4364,7 @@ function buildOverlayMain() {
             const dragBar = document.querySelector('#bm-bar-drag');
             const coordsContainer = document.querySelector('#bm-contain-coords');
             const coordsButton = document.querySelector('#bm-button-coords');
-            const createButton = document.querySelector('#bm-button-create');
             const manageButton = document.querySelector('#bm-button-manage');
-            const pauseButton = document.querySelector('#bm-button-pause-tiles');
             const coordInputs = document.querySelectorAll('#bm-contain-coords input');
             const colorFilterButton = document.getElementById('bm-button-color-filter');
             
@@ -4390,21 +4413,10 @@ function buildOverlayMain() {
                 coordsButton.style.display = 'none';
               }
               
-              // Hide create template button
-              if (createButton) {
-                createButton.style.display = 'none';
-              }
-
               // Hide manage templates button
               if (manageButton) {
                 manageButton.style.display = 'none';
               }
-
-              // Hide pause tiles button
-              if (pauseButton) {
-                pauseButton.style.display = 'none';
-              }
-
 
               // Keep Color Filter button visible but compact in minimized state
               if (colorFilterButton) {
@@ -4515,24 +4527,11 @@ function buildOverlayMain() {
                 coordsButton.style.display = '';
               }
               
-              // Restore create button visibility and reset positioning
-              if (createButton) {
-                createButton.style.display = '';
-                createButton.style.marginTop = '';
-              }
-
               // Restore manage button visibility and reset positioning
               if (manageButton) {
                 manageButton.style.display = '';
                 manageButton.style.marginTop = '';
               }
-
-              // Restore pause tiles button visibility and reset positioning
-              if (pauseButton) {
-                pauseButton.style.display = '';
-                pauseButton.style.marginTop = '';
-              }
-
 
               // Restore Color Filter button to normal size/state
               if (colorFilterButton) {
@@ -4772,53 +4771,20 @@ function buildOverlayMain() {
       .buildElement()
       .addDiv({'id': 'bm-contain-buttons-template'})
         .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/avif, .avif, image/bmp, image/gif'},
-          (instance, container, input) => {
-            input.addEventListener('click', () => { input.value = ''; }); // choosing the same picture again opens it again
-            input.addEventListener('change', () => { if (input.files[0]) startTemplateEditor(instance, input.files[0], null); });
+          (instance, container, input, button) => {
+            input.addEventListener('change', () => {
+              const file = input.files[0];
+              if (!file) return;
+              // The button always starts a new upload: keep its label, and let the same picture be chosen again
+              input.value = '';
+              button.querySelector('span').textContent = 'Upload Template';
+              button.style.maxWidth = '';
+              startTemplateEditor(instance, file);
+            });
           })
-        .addButton({'id': 'bm-button-create', innerHTML: icons.createIcon + 'Create'}, (instance, button) => {
-          button.onclick = async () => {
-            const input = document.querySelector('#bm-input-file-template');
-            if (!input?.files[0]) { input?.click(); return; }
-
-            const coordInputs = ['#bm-input-tx', '#bm-input-ty', '#bm-input-px', '#bm-input-py'].map(id => document.querySelector(id)); // full ids: the build renames them
-            const invalid = coordInputs.find(el => !el.checkValidity());
-            const coords = invalid ? null : coordInputs.map(el => Number(el.value));
-
-            if (await findMap()) { startTemplateEditor(instance, input.files[0], coords); return; }
-
-            // The map was not found: place the picture as it is at the coordinates
-            if (!coords) { invalid.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return; }
-            await createTemplateFromPicture(input.files[0], input.files[0].name.replace(/\.[^/.]+$/, ''), coords);
-          }
-        }).buildElement()
       .addButton({'id': 'bm-button-manage', innerHTML: icons.manageIcon + 'Manage'}, (instance, button) => {
         button.onclick = () => {
           showTemplateManageDialog(instance);
-        }
-      }).buildElement()
-      .addButton({'id': 'bm-button-pause-tiles', innerHTML: (isTileRefreshPaused() ? icons.playIcon : icons.pauseIcon) + (isTileRefreshPaused() ? 'Resume' : 'Pause')}, (instance, button) => {
-        // Set initial CSS class based on current pause state
-        if (isTileRefreshPaused()) {
-          button.classList.add('paused');
-        }
-        button.onclick = () => {
-          const isPaused = toggleTileRefreshPause(templateManager);
-          const cachedCount = getCachedTileCount();
-          
-          button.innerHTML = `${isPaused ? icons.playIcon : icons.pauseIcon} ${isPaused ? 'Resume' : 'Pause'}${isPaused && cachedCount > 0 ? ` (${cachedCount})` : ''}`;
-          
-          // Toggle CSS class based on pause state
-          if (isPaused) {
-            button.classList.add('paused');
-          } else {
-            button.classList.remove('paused');
-          }
-          
-          instance.handleDisplayStatus(isPaused ? 
-            `🧊 Tile refresh paused! Showing frozen template view with ${cachedCount} cached tiles for better performance.` : 
-            '▶️ Tile refresh resumed - templates now update in real-time'
-          );
         }
       }).buildElement()
       .addButton({'id': 'bm-button-color-filter', innerHTML: icons.colorFilterIcon + 'Color Filter'}, (instance, button) => {
@@ -4830,12 +4796,6 @@ function buildOverlayMain() {
       .addTextarea({'id': overlayMain.outputStatusId, 'placeholder': `Status: Sleeping...\nVersion: ${version}`, 'readOnly': true}).buildElement()
       .addDiv({'id': 'bm-contain-buttons-action', 'style': 'position: relative; padding-bottom: 22px;'})
         .addDiv({'style': 'display: flex; gap: 6px; align-items: center;'})
-          .addButton({'id': 'bm-button-convert', 'className': 'bm-help', 'innerHTML': '🎨', 'title': 'Template Color Converter'}, 
-            (instance, button) => {
-            button.addEventListener('click', () => {
-              window.open('https://pepoafonso.github.io/color_converter_wplace/', '_blank', 'noopener noreferrer');
-            });
-          }).buildElement()
           .addButton({'id': 'bm-search', 'className': 'bm-help', 'innerHTML': '🔍', 'title': 'Location Search'}, 
             (instance, button) => {
             button.addEventListener('click', () => {
