@@ -11,6 +11,7 @@ import pixelTracker from './pixelTracker.js';
 import { initSteveTools, createHideDoneButton, reloadMapTiles } from './steveTools.js';
 import { initPanelLayout } from './panelLayout.js';
 import { initUpdateChecker } from './updateChecker.js';
+import { canPlaceOnMap, openTemplateEditor } from './templateEditor.js';
 
 // Ensure debugLog is globally available to prevent ReferenceError - set it immediately
 if (typeof window !== 'undefined') {
@@ -4223,6 +4224,36 @@ function showTemplateManageDialog(instance) {
   requestAnimationFrame(processBatch);
 }
 
+/** Creates a template and updates everything that shows template data
+ * @param {Blob} blob - picture, 1 pixel = 1 canvas pixel
+ * @param {string} name
+ * @param {number[]} coords - [tile x, tile y, pixel x, pixel y] of the top left corner
+ * @since 1.4.0
+ */
+async function createTemplateFromPicture(blob, name, coords) {
+  await templateManager.createTemplate(blob, name, coords);
+  ['bm-input-tx', 'bm-input-ty', 'bm-input-px', 'bm-input-py'].forEach((id, i) => overlayMain.updateInnerHTML(id, String(coords[i])));
+  invalidateTemplateCache();
+  updateMiniTracker();
+  updateColorMenuDisplay(false, true); // Force update without resetting filters
+}
+
+/** Opens the picture on the map, where it can be moved, resized and converted to the wplace colors
+ * @since 1.4.0
+ */
+function startTemplateEditor(instance, file, coords) {
+  openTemplateEditor({
+    file,
+    coords,
+    extraColorsBitmap: apiManager.extraColorsBitmap,
+    getSelectedPixel: () => apiManager.coordsTilePixel,
+    onCreate: createTemplateFromPicture
+  }).catch((error) => {
+    console.error('[Steve Marble] could not open the picture', error);
+    instance.handleDisplayError(`Bild konnte nicht geöffnet werden: ${error.message}`);
+  });
+}
+
 /** Deploys the overlay to the page with minimize/maximize functionality.
  * Creates a responsive overlay UI that can toggle between full-featured and minimized states.
  * 
@@ -4695,42 +4726,27 @@ function buildOverlayMain() {
         }).buildElement()
       .buildElement()
       .addDiv({'id': 'bm-contain-buttons-template'})
-        .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/bmp, image/gif'})
+        .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/bmp, image/gif'},
+          (instance, container, input) => {
+            input.addEventListener('click', () => { input.value = ''; }); // choosing the same picture again opens it again
+            input.addEventListener('change', () => { if (input.files[0] && canPlaceOnMap()) startTemplateEditor(instance, input.files[0], null); });
+          })
         .addButton({'id': 'bm-button-create', innerHTML: icons.createIcon + 'Create'}, (instance, button) => {
-          button.onclick = () => {
+          button.onclick = async () => {
             const input = document.querySelector('#bm-input-file-template');
+            if (!input?.files[0]) { input?.click(); return; }
 
-            const coordTlX = document.querySelector('#bm-input-tx');
-            if (!coordTlX.checkValidity()) {coordTlX.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return;}
-            const coordTlY = document.querySelector('#bm-input-ty');
-            if (!coordTlY.checkValidity()) {coordTlY.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return;}
-            const coordPxX = document.querySelector('#bm-input-px');
-            if (!coordPxX.checkValidity()) {coordPxX.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return;}
-            const coordPxY = document.querySelector('#bm-input-py');
-            if (!coordPxY.checkValidity()) {coordPxY.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return;}
+            const coordInputs = ['#bm-input-tx', '#bm-input-ty', '#bm-input-px', '#bm-input-py'].map(id => document.querySelector(id)); // full ids: the build renames them
+            const invalid = coordInputs.find(el => !el.checkValidity());
+            const coords = invalid ? null : coordInputs.map(el => Number(el.value));
 
-            // Kills itself if there is no file
-            if (!input?.files[0]) {instance.handleDisplayError(`No file selected!`); return;}
+            if (canPlaceOnMap()) { startTemplateEditor(instance, input.files[0], coords); return; }
 
-            templateManager.createTemplate(input.files[0], input.files[0]?.name.replace(/\.[^/.]+$/, ''), [Number(coordTlX.value), Number(coordTlY.value), Number(coordPxX.value), Number(coordPxY.value)]);
-
-            // Invalidate cache after template creation
-            invalidateTemplateCache();
-
-            // Update mini tracker after template creation
-            setTimeout(() => {
-              updateMiniTracker();
-              updateColorMenuDisplay(false, true); // Force update without resetting filters
-            }, 500);
-
-            // console.log(`TCoords: ${apiManager.templateCoordsTilePixel}\nCoords: ${apiManager.coordsTilePixel}`);
-            // apiManager.templateCoordsTilePixel = apiManager.coordsTilePixel; // Update template coords
-            // console.log(`TCoords: ${apiManager.templateCoordsTilePixel}\nCoords: ${apiManager.coordsTilePixel}`);
-            // templateManager.setTemplateImage(input.files[0]);
-
-                      instance.handleDisplayStatus(`Drew to canvas!`);
-        }
-      }).buildElement()
+            // The map was not found: place the picture as it is at the coordinates
+            if (!coords) { invalid.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return; }
+            await createTemplateFromPicture(input.files[0], input.files[0].name.replace(/\.[^/.]+$/, ''), coords);
+          }
+        }).buildElement()
       .addButton({'id': 'bm-button-manage', innerHTML: icons.manageIcon + 'Manage'}, (instance, button) => {
         button.onclick = () => {
           showTemplateManageDialog(instance);
