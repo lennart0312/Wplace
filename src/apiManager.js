@@ -5,7 +5,7 @@
  */
 
 import TemplateManager from "./templateManager.js";
-import { escapeHTML, numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
+import { numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
 import { notifyCanvasChange } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
 
@@ -25,7 +25,7 @@ export default class ApiManager {
     this.disableAll = false; // Should the entire userscript be disabled?
     this.coordsTilePixel = []; // Contains the last detected tile/pixel coordinate pair requested
     this.templateCoordsTilePixel = []; // Contains the last "enabled" template coords
-    this.tileServerBase = null; // Remember last seen tile server base URL
+
     this.extraColorsBitmap = null; // Unlocked premium colors, null = not logged in yet
   }
 
@@ -125,13 +125,6 @@ export default class ApiManager {
           // Log paint data for debugging
           debugLog('Steve Marble: Paint Data:', this.userPaintData);
           
-          overlay.updateInnerHTML('bm-user-name-content', `<b>Username:</b> ${escapeHTML(dataJSON['name'])}`); // Updates the text content of the username field
-          try {
-            const show = JSON.parse(localStorage.getItem('bmShowUsername') ?? 'true');
-            const el = document.getElementById('bm-user-name');
-            if (el) el.style.display = show ? '' : 'none';
-          } catch(_) {}
-          
           overlay.updateInnerHTML('bm-user-droplets-content', `<b>Droplets:</b> ${new Intl.NumberFormat().format(dataJSON['droplets'])}`); // Updates the text content of the droplets field
           try {
             const show = JSON.parse(localStorage.getItem('bmShowDroplets') ?? 'true');
@@ -195,14 +188,13 @@ export default class ApiManager {
           let tileCoordsTile = data['endpoint'].split('/');
           tileCoordsTile = [parseInt(tileCoordsTile[tileCoordsTile.length - 2]), parseInt(tileCoordsTile[tileCoordsTile.length - 1].replace('.png', ''))];
 
-          // Persist tile server base URL for screenshot pulls
+          // Season number from the tile URL, e.g. https://wplace.live/api/files/s0/tiles
           try {
             const endpointFull = data['endpoint'] || '';
             const parts = endpointFull.split('?')[0].split('/');
             const idx = parts.lastIndexOf('tiles');
             if (idx > 0) {
               const base = parts.slice(0, idx + 1).join('/');
-              this.tileServerBase = base; // e.g., https://wplace.live/api/files/s0/tiles
               const seasonMatch = base.match(/\/s(\d+)\/tiles$/);
               if (seasonMatch) pixelTracker.season = Number(seasonMatch[1]);
             }

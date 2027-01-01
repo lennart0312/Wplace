@@ -624,7 +624,7 @@ function renderDisplay(body) {
     <div class="bmst-card">
       <b>Version</b>
       <div class="bmst-row"><span>Installiert: <b>v${getInstalledVersion()}</b></span><button class="bmst-btn" data-upd-check>Nach Updates suchen</button></div>
-      <div class="bmst-hint" data-upd-out>Neue Versionen werden automatisch gesucht (beim Start und alle 30 Min.). Gibt es eine, erscheint oben im Panel ein grüner Update-Button.</div>
+      <div class="bmst-hint" data-upd-out>Neue Versionen werden automatisch gesucht (beim Start und alle 30 Min.). Gibt es eine, erscheint unten im Panel ein Hinweis und am Logo ein blauer Punkt.</div>
     </div>
     <div class="bmst-card">
       <b>Panel-Größe</b>

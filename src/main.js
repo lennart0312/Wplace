@@ -12,6 +12,7 @@ import { initSteveTools, toggleTemplatePause, createHideDoneButton, reloadMapTil
 import { initPanelLayout } from './panelLayout.js';
 import { initUpdateChecker } from './updateChecker.js';
 import { findMap, openTemplateEditor } from './templateEditor.js';
+import { getHome, goHome, openHomeDialog } from './homeButton.js';
 
 // Ensure debugLog is globally available to prevent ReferenceError - set it immediately
 if (typeof window !== 'undefined') {
@@ -405,373 +406,6 @@ inject(() => {
 // Imports the CSS file from dist folder on github
 const cssOverlay = '__STEVE_INLINE_CSS__'; // replaced with the bundled CSS by build/build.js
 GM_addStyle(cssOverlay);
-
-// Add Search Window CSS with Slate Theme (refined UI + centered spawn)
-const searchWindowCSS = `
-#skirk-search-draggable {
-  position: fixed; z-index: 2147483646;
-  top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(480px,94vw); max-height: min(70vh, 600px);
-  background: rgba(30, 41, 59, 0.92); color: #f1f5f9; border-radius: 14px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  border: 1px solid #334155;
-  backdrop-filter: blur(14px);
-  font: 14px/1.5 Roboto Mono, monospace, Arial;
-  display: none;
-  flex-direction: column;
-  min-width: 300px;
-  will-change: transform;
-  overflow: hidden;
-}
-#skirk-search-draggable .drag-handle {
-  margin-bottom: 0.4em;
-  background: linear-gradient(135deg, rgba(71,85,105,0.6), rgba(100,116,139,0.55));
-  cursor: grab;
-  width: 100%;
-  height: 28px;
-  border-radius: 14px 14px 0 0;
-  opacity: 0.95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#skirk-search-draggable.dragging .drag-handle {
-  cursor: grabbing;
-}
-#skirk-search-draggable .drag-handle::before {
-  content: '';
-  width: 56px;
-  height: 6px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #94a3b8, #cbd5e1);
-  opacity: 0.7;
-}
-#skirk-search-draggable .hdr {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 16px 0 16px;
-}
-#skirk-search-draggable .hdr h3 {
-  margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.04em;
-  display: flex; align-items: center; gap: 0.6em;
-  color: #f8fafc;
-}
-#skirk-search-draggable .hdr .actions {
-  display: flex; gap: 8px;
-}
-#skirk-search-draggable .hdr button {
-  border: 1px solid #475569; padding: 8px 10px; border-radius: 8px;
-  background: #334155; color: #f1f5f9; font: 13px monospace;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-#skirk-search-draggable .hdr button:hover { 
-  background: #475569; 
-  transform: translateY(-1px);
-}
-#skirk-search-draggable .hdr button:active { 
-  background: #334155; 
-  transform: translateY(0px);
-}
-#skirk-search-draggable .body {
-  padding: 12px 16px 16px 16px; overflow: hidden;
-}
-#skirk-search-input {
-  width: 100%; padding: 12px 14px; border-radius: 10px;
-  border: 1px solid #475569; background: #0b1222;
-  color: #f1f5f9; font: 14px monospace;
-  margin-bottom: 12px;
-  transition: all 0.2s ease;
-}
-#skirk-search-input:focus { 
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
-}
-#skirk-search-input::placeholder { color: #64748b; }
-#skirk-search-results {
-  max-height: 360px; overflow-y: auto; overflow-x: hidden;
-}
-#skirk-search-results::-webkit-scrollbar {
-  width: 6px;
-}
-#skirk-search-results::-webkit-scrollbar-track {
-  background: #0f172a;
-  border-radius: 3px;
-}
-#skirk-search-results::-webkit-scrollbar-thumb {
-  background: #475569;
-  border-radius: 3px;
-}
-#skirk-search-results::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
-}
-.skirk-search-result {
-  padding: 12px; cursor: pointer;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  transition: all 0.2s ease;
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-  overflow: hidden;
-}
-.skirk-search-result:hover {
-  background-color: rgba(51, 65, 85, 0.55);
-  border-color: #334155;
-  transform: translateX(2px);
-}
-.skirk-result-content {
-  flex: 1; min-width: 0; overflow: hidden;
-}
-.skirk-result-name {
-  font-size: 15px;
-  color: #f1f5f9;
-  margin-bottom: 4px;
-  font-weight: 700;
-}
-.skirk-result-address {
-  font-size: 12px;
-  color: #94a3b8;
-  line-height: 1.3; overflow-wrap: anywhere; word-break: break-word;
-}
-.skirk-result-address.secondary {
-  color: #cbd5e1;
-  font-weight: 500;
-}
-.skirk-favorite-star {
-  color: #64748b;
-  font-size: 18px;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-  user-select: none;
-  margin-left: 8px;
-}
-.skirk-favorite-star:hover {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.1);
-  transform: scale(1.1);
-}
-.skirk-favorite-star.favorited {
-  color: #fbbf24;
-}
-.skirk-loading, .skirk-no-results {
-  padding: 20px;
-  text-align: center;
-  color: #64748b;
-  font-size: 14px;
-}
-.skirk-icon {
-  display: inline-block; height: 2em; margin-right: 1ch; vertical-align: middle;
-}
-
-/* Favorites Menu */
-#skirk-favorites-menu {
-  border-top: 1px solid #334155;
-  margin-top: 12px;
-  padding-top: 12px;
-}
-#skirk-favorites-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  padding: 0 2px;
-}
-#skirk-favorites-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #cbd5e1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: color 0.2s;
-}
-#skirk-favorites-title:hover {
-  color: #f1f5f9;
-}
-#skirk-favorites-toggle {
-  font-size: 10px;
-  transition: transform 0.2s;
-}
-#skirk-favorites-toggle.collapsed {
-  transform: rotate(-90deg);
-}
-#skirk-favorites-count {
-  background: #475569;
-  color: #f1f5f9;
-  border-radius: 10px;
-  padding: 2px 6px;
-  font-size: 11px;
-  font-weight: 500;
-}
-#skirk-clear-favorites {
-  background: none;
-  border: 1px solid #475569;
-  color: #cbd5e1;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-#skirk-clear-favorites:hover {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
-}
-#skirk-favorites-list {
-  max-height: 200px;
-  overflow-y: auto;
-}
-.skirk-favorites-filter {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid #475569;
-  background: #0b1222;
-  color: #f1f5f9;
-  font: 12px monospace;
-  margin: 8px 0 6px 0;
-  transition: all 0.2s ease;
-}
-.skirk-favorites-filter:focus {
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59,130,246,0.12);
-}
-.skirk-favorite-item {
-  padding: 10px;
-  cursor: pointer;
-  border-radius: 8px;
-  margin-bottom: 4px;
-  transition: all 0.2s ease;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.skirk-favorite-item:hover {
-  background: rgba(51, 65, 85, 0.55);
-}
-.skirk-favorite-item .skirk-result-content {
-  flex: 1;
-}
-.skirk-favorite-item .skirk-result-name {
-  font-size: 13px;
-  margin-bottom: 2px;
-}
-.skirk-favorite-item .skirk-result-address {
-  font-size: 11px;
-}
-.skirk-favorite-remove {
-  color: #94a3b8;
-  font-size: 14px;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-.skirk-favorite-remove:hover {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
-}
-
-/* Custom Location Modal */
-#skirk-location-modal {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
-  z-index: 2147483647;
-  display: none;
-  align-items: center;
-  justify-content: center;
-}
-#skirk-location-dialog {
-  background: rgba(30,41,59,0.96);
-  color: #f1f5f9;
-  border-radius: 14px;
-  border: 1px solid #334155;
-  padding: 20px;
-  min-width: 420px;
-  max-width: 90vw;
-  box-shadow: 0 25px 50px -12px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.05);
-  backdrop-filter: blur(12px);
-}
-#skirk-location-dialog h3 {
-  margin: 0 0 16px 0;
-  color: #f1f5f9;
-  font-size: 18px;
-}
-#skirk-location-dialog .form-group {
-  margin-bottom: 16px;
-}
-#skirk-location-dialog label {
-  display: block;
-  margin-bottom: 4px;
-  color: #cbd5e1;
-  font-size: 14px;
-  font-weight: 500;
-}
-#skirk-location-dialog input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #475569;
-  background: #0b1222;
-  color: #f1f5f9;
-  border-radius: 10px;
-  font: 14px monospace;
-  transition: all 0.2s ease;
-}
-#skirk-location-dialog input:focus {
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
-}
-#skirk-location-dialog input[readonly] {
-  background: #0a0e1a;
-  border-color: #374151;
-  color: #9ca3af;
-  cursor: not-allowed;
-}
-#skirk-location-dialog input[readonly]:focus {
-  border-color: #374151;
-  box-shadow: none;
-}
-#skirk-location-dialog .button-group {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 20px;
-}
-#skirk-location-dialog button {
-  padding: 10px 16px;
-  border: 1px solid #475569;
-  border-radius: 8px;
-  font: 14px monospace;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-#skirk-location-dialog .btn-primary {
-  background: #3b82f6;
-  color: #fff;
-}
-#skirk-location-dialog .btn-primary:hover {
-  background: #2563eb;
-}
-#skirk-location-dialog .btn-secondary {
-  background: #334155;
-  color: #f1f5f9;
-}
-#skirk-location-dialog .btn-secondary:hover {
-  background: #475569;
-}
-
-
-`;
-
-GM_addStyle(searchWindowCSS);
 
 // Imports the Roboto Mono font family
 let robotoStylesheetLink = document.createElement('link');
@@ -1428,6 +1062,7 @@ migrateAndValidateStorage()
   .catch(error => console.error('Template loading failed:', error));
 
 buildOverlayMain(); // Builds the main overlay
+updateHomeTitle();
 
 // The pause switch is in the Steve Tools panel (toggleTemplatePause)
 
@@ -1668,119 +1303,6 @@ function performDeleteAllTemplates(instance, templateCount, templateText) {
     console.error('❌ Failed to delete templates:', error);
     instance.handleDisplayError('Failed to delete templates. Check console for details.');
   }
-}
-
-/** Clears all Blue Marble related storage data with confirmation
- * @param {Object} instance - The overlay instance
- * @since 1.0.0
- */
-function clearAllStorage(instance) {
-  showCustomConfirmDialog(
-    'Clear All Storage?',
-    `This will delete ALL Blue Marble data including:\n\n• Templates\n• Settings\n• Color filters\n• Crosshair preferences\n• All cached data\n\nThis action cannot be undone!\n\nAre you sure?`,
-    () => {
-      try {
-        // List of all Blue Marble storage keys
-        const bmStorageKeys = [
-          // Templates
-          'bmTemplates',
-          'bmTemplates_timestamp',
-          
-          // Settings
-          'bmErrorMap',
-          'bmCrosshairColor',
-          'bmCrosshairBorder',
-          'bmCrosshairEnhancedSize',
-          'bmCrosshairRadius',
-          'bmCrosshairThickness',
-          'bmMiniTracker',
-          'bmCollapseMin',
-          'bmMobileMode',
-          'bmTileRefreshPaused',
-          'bmShowLeftOnColor',
-          'bmShowWrongOnColor',
-          'bmQuickfillEnabled',
-          'bmQuickfillPixels',
-          'bmQuickfillSelectedColor',
-          
-          // Color filters
-          'bmcf-excluded-colors',
-          'bmcf-excluded-colors-pending',
-          'bmcf-view-preference',
-          
-          // Enhanced mode
-          'bmEnhanceWrongColors'
-        ];
-        
-        let deletedCount = 0;
-        
-        // Clear localStorage
-        bmStorageKeys.forEach(key => {
-          if (localStorage.getItem(key) !== null) {
-            localStorage.removeItem(key);
-            deletedCount++;
-          }
-        });
-        
-        // Clear TamperMonkey storage (if available)
-        if (typeof GM_deleteValue !== 'undefined') {
-          bmStorageKeys.forEach(key => {
-            try {
-              GM_deleteValue(key);
-            } catch (e) {
-              // Key might not exist, ignore
-            }
-          });
-        }
-        
-        // Clear async GM storage (if available)
-        if (typeof GM !== 'undefined' && GM.deleteValue) {
-          bmStorageKeys.forEach(async (key) => {
-            try {
-              await GM.deleteValue(key);
-            } catch (e) {
-              // Key might not exist, ignore
-            }
-          });
-        }
-        
-        // Clear template manager data
-        if (templateManager) {
-          templateManager.templatesJSON = null;
-          templateManager.templatesArray = [];
-          templateManager.templatesShouldBeDrawn = false;
-        }
-        
-        // Clear any remaining Blue Marble related session storage
-        try {
-          Object.keys(sessionStorage).forEach(key => {
-            if (key.toLowerCase().includes('bm') || key.toLowerCase().includes('bluemarble')) {
-              sessionStorage.removeItem(key);
-            }
-          });
-        } catch (e) {
-          console.warn('Could not clear session storage:', e);
-        }
-        
-        instance.handleDisplayStatus(`🧹 Storage cleared! Deleted ${deletedCount} keys. Please refresh the page.`);
-        
-        // Suggest page refresh
-        setTimeout(() => {
-          if (confirm('Storage cleared successfully!\n\nRefresh the page to complete the reset?')) {
-            window.location.reload();
-          }
-        }, 2000);
-        
-      } catch (error) {
-        console.error('❌ Error clearing storage:', error);
-        instance.handleDisplayError('Failed to clear storage. Check console for details.');
-      }
-    },
-    () => {
-      // Cancel callback
-      instance.handleDisplayStatus('Storage clearing cancelled');
-    }
-  );
 }
 
 /** Shows a custom confirmation dialog with slate theme
@@ -2715,6 +2237,7 @@ function showImportDialog(instance) {
       const data = JSON.parse(text);
       await templateManager.importFromObject(data, { merge: true });
       document.body.removeChild(overlay);
+      showTemplateManageDialog(instance); // the import is opened from there
       instance.handleDisplayStatus(`Imported templates from ${file.name}!`);
     } catch (e) {
       console.error(e);
@@ -3654,6 +3177,14 @@ function showTemplateManageDialog(instance) {
       requestAnimationFrame(processBatch);
     } else {
       // All templates loaded, add footer buttons
+      const importBtn = document.createElement('button');
+      importBtn.textContent = 'Import';
+      importBtn.title = 'Import templates from a JSON file';
+      importBtn.style.cssText = `padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; background: linear-gradient(135deg,#3b82f6,#2563eb); color: white;`;
+      importBtn.onclick = () => {
+        document.body.removeChild(overlay);
+        showImportDialog(instance);
+      };
       const enableAllBtn = document.createElement('button');
       enableAllBtn.textContent = 'Enable All';
       enableAllBtn.style.cssText = `padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; background: linear-gradient(135deg,#10b981,#059669); color: white;`;
@@ -3684,6 +3215,7 @@ function showTemplateManageDialog(instance) {
           }
         });
       };
+      footer.appendChild(importBtn);
       footer.appendChild(enableAllBtn);
       footer.appendChild(disableAllBtn);
     }
@@ -3762,6 +3294,13 @@ async function startTemplateEditor(instance, file) {
   });
 }
 
+/** Shows the home location in the tooltip of the home button */
+function updateHomeTitle() {
+  const button = document.querySelector('#bm-button-home');
+  const home = getHome();
+  if (button) button.title = home ? `Zu Tile ${home[0]}, ${home[1]} · Pixel ${home[2]}, ${home[3]} springen` : 'Home-Ort festlegen';
+}
+
 /** Deploys the overlay to the page with minimize/maximize functionality.
  * Creates a responsive overlay UI that can toggle between full-featured and minimized states.
  * 
@@ -3770,6 +3309,19 @@ async function startTemplateEditor(instance, file) {
  */
 function buildOverlayMain() {
   let isMinimized = false; // Overlay state tracker (false = maximized, true = minimized)
+
+  const homeOptions = {
+    flyTo: (lat, lng, zoom) => {
+      if (Settings.getNavigationMethod() === 'openurl' || !unsafeWindow['bmmap']) {
+        window.location.href = `https://wplace.live/?lat=${lat}&lng=${lng}&zoom=${zoom}`;
+      } else {
+        flyToLatLng(lat, lng, zoom);
+      }
+    },
+    getSelectedPixel: () => apiManager.coordsTilePixel,
+    onStatus: (text) => overlayMain.handleDisplayStatus(text),
+    onChange: updateHomeTitle
+  };
   
   overlayMain.addDiv({'id': 'bm-overlay', 'style': 'top: 10px; right: 75px;'})
     .addDiv({'id': 'bm-contain-header'})
@@ -3820,9 +3372,9 @@ function buildOverlayMain() {
             // Each element is documented with its purpose for maintainability
                           const elementsToToggle = [
                 '#bm-overlay h1',                    // Main title "Blue Marble"
-                '#bm-contain-userinfo',              // User information section (username, droplets, level)
+                '#bm-contain-userinfo',              // User information section (droplets, level, charge)
                 '#bm-overlay #bm-separator',         // Visual separator lines
-                '#bm-contain-automation > *:not(#bm-contain-coords)', // Automation section excluding coordinates
+                '#bm-contain-automation > *', // Automation section
                 'div:has(> #bm-input-file-template)', // Template file upload interface container
                 '#bm-contain-buttons-action',        // Action buttons container
                 `#${instance.outputStatusId}`        // Status log textarea for user feedback
@@ -4050,7 +3602,7 @@ function buildOverlayMain() {
           });
         }
       ).buildElement()
-      .addHeader(1, {'textContent': 'Steve Marble'}).buildElement()
+      .addHeader(1, {'innerHTML': 'Steve Marble <span id="bm-byline">by lennart0312</span>'}).buildElement()
     .buildElement()
 
     .addDiv({ 
@@ -4073,10 +3625,6 @@ function buildOverlayMain() {
     .buildElement()
 
     .addDiv({'id': 'bm-contain-userinfo'})
-      .addDiv({'id': 'bm-user-name'})
-        .addDiv({'id': 'bm-user-icon', innerHTML: icons.userIcon}).buildElement()
-        .addP({'id': 'bm-user-name-content', innerHTML: '<b>Username:</b> loading...'}).buildElement()
-      .buildElement()
       .addDiv({'id': 'bm-user-droplets'})
         .addDiv({'id': 'bm-user-droplets-icon', innerHTML: icons.dropletIcon}).buildElement()
         .addP({'id': 'bm-user-droplets-content', innerHTML: '<b>Droplets:</b> loading...'}).buildElement()
@@ -4091,6 +3639,40 @@ function buildOverlayMain() {
       .buildElement()
     .buildElement()
     
+
+    .addDiv({ id: 'bm-separator' })
+      .addHr().buildElement()
+      .addDiv({ id: 'bm-separator-text'})
+        .addDiv({ innerHTML: icons.pinIcon }).buildElement()
+        .addP({ textContent: 'Coordinates' }).buildElement()
+        .buildElement()
+      .addHr().buildElement()
+    .buildElement()
+
+    .addDiv({'id': 'bm-contain-coords'})
+      .addDiv({ id: 'bm-contain-inputs'})
+        .addP({ textContent: 'Tile: '}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-tx', 'placeholder': 'T1 X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-ty', 'placeholder': 'T1 Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-px', 'placeholder': 'Px X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-py', 'placeholder': 'Px Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addButton({'id': 'bm-button-coords', 'innerHTML': icons.pointerIcon + 'Detect', title: 'Set the location to the pixel you\'ve selected'},
+          (instance, button) => {
+            button.onclick = () => {
+              const coords = instance.apiManager?.coordsTilePixel; // Retrieves the coords from the API manager
+              if (!coords?.[0]) {
+                instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?');
+                return;
+              }
+              instance.updateInnerHTML('bm-input-tx', coords?.[0] || '');
+              instance.updateInnerHTML('bm-input-ty', coords?.[1] || '');
+              instance.updateInnerHTML('bm-input-px', coords?.[2] || '');
+              instance.updateInnerHTML('bm-input-py', coords?.[3] || '');
+            }
+          }
+        ).buildElement()
+      .buildElement()
+    .buildElement()
 
     .addDiv({ 
       id: 'bm-separator', 
@@ -4118,35 +3700,6 @@ function buildOverlayMain() {
       // .addCheckbox({'id': 'bm-input-possessed', 'textContent': 'Possessed', 'checked': true}).buildElement()
       // .addButtonHelp({'title': 'Controls the website as if it were possessed.'}).buildElement()
       // .addBr().buildElement()
-      .addDiv({'id': 'bm-contain-coords'})
-        .addDiv({ id: 'bm-coords-title' })
-          .addDiv({ innerHTML: icons.pinIcon }).buildElement()
-          .addP({ innerHTML: 'Coordinates:' }).buildElement()
-          .addButton({'id': 'bm-button-coords', 'innerHTML': icons.pointerIcon + 'Detect', title: 'Set the location to the pixel you\'ve selected'},
-            (instance, button) => {
-              button.onclick = () => {
-                const coords = instance.apiManager?.coordsTilePixel; // Retrieves the coords from the API manager
-                if (!coords?.[0]) {
-                  instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?');
-                  return;
-                }
-                instance.updateInnerHTML('bm-input-tx', coords?.[0] || '');
-                instance.updateInnerHTML('bm-input-ty', coords?.[1] || '');
-                instance.updateInnerHTML('bm-input-px', coords?.[2] || '');
-                instance.updateInnerHTML('bm-input-py', coords?.[3] || '');
-              }
-            }
-          ).buildElement()
-        .buildElement()
-        .addDiv({ id: 'bm-contain-inputs'})
-          .addP({ textContent: 'Tile: '}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-tx', 'placeholder': 'T1 X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-ty', 'placeholder': 'T1 Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-px', 'placeholder': 'Px X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-py', 'placeholder': 'Px Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-        .buildElement()
-      .buildElement()
-      
       // Color Menu
       .addDiv({ 
         id: 'bm-color-menu',
@@ -4233,159 +3786,12 @@ function buildOverlayMain() {
       .buildElement() // Close bm-contain-buttons-template
       .addTextarea({'id': overlayMain.outputStatusId, 'placeholder': `Status: Sleeping...\nVersion: ${version}`, 'readOnly': true}).buildElement()
       .addDiv({'id': 'bm-contain-buttons-action', 'style': 'position: relative; padding-bottom: 22px;'})
-        .addDiv({'style': 'display: flex; gap: 6px; align-items: center;'})
-          .addButton({'id': 'bm-search', 'className': 'bm-help', 'innerHTML': '🔍', 'title': 'Location Search'}, 
-            (instance, button) => {
-            button.addEventListener('click', () => {
-              const searchPanel = document.getElementById('skirk-search-draggable');
-              if (searchPanel) {
-                searchPanel.style.display = searchPanel.style.display === 'none' || !searchPanel.style.display ? 'flex' : 'none';
-              }
-            });
+        .addDiv({'style': 'flex: 1; display: flex; gap: 6px; align-items: center;'})
+          .addButton({'id': 'bm-button-home', 'textContent': '🏠 Home'}, (instance, button) => {
+            button.onclick = () => goHome(homeOptions);
           }).buildElement()
-          .addButton({'id': 'bm-button-flyto', 'className': 'bm-help', 'innerHTML': '🗺️', 'title': 'Fly to current coordinates'}, 
-            (instance, button) => {
-            button.addEventListener('click', () => {
-              function coordsToLatLng(tileX, tileY, pixelX, pixelY){
-                const z = 40075.016685578485 / 2 ** 11
-                const ys = 20037508.342789244
-                let metersX = (tileX * 1000 + pixelX) * z - ys
-                let metersY = (ys - (tileY * 1000 + pixelY) * z) / ys * 180
-
-                let lat = 180 / Math.PI * (2 * Math.atan(Math.exp(metersY * Math.PI / 180)) - Math.PI / 2)
-                let lng = metersX / ys * 180
-                return [lat, lng]
-              }
-              
-              const coordTlX = Number(document.querySelector('#bm-input-tx').value);
-              const coordTlY = Number(document.querySelector('#bm-input-ty').value);
-              const coordPxX = Number(document.querySelector('#bm-input-px').value);
-              const coordPxY = Number(document.querySelector('#bm-input-py').value);
-
-              const [lat, lng] = coordsToLatLng(coordTlX, coordTlY, coordPxX, coordPxY);
-              
-              // Use navigation method setting
-              const navigationMethod = Settings.getNavigationMethod();
-              
-              if (navigationMethod === 'openurl') {
-                const zoom = 13.62;
-                const url = `https://wplace.live/?lat=${lat}&lng=${lng}&zoom=${zoom}`;
-                window.location.href = url;
-              } else {
-                flyToLatLng(lat, lng);
-              }
-              
-            });
-          }).buildElement()
-          .addButton({'id': 'bm-button-screenshot', 'className': 'bm-help', 'innerHTML': '📸', 'title': 'Screenshot current template area (auto-detects coordinates)'},
-            (instance, button) => {
-              button.addEventListener('click', async () => {
-                try {
-                  // SMART DETECTION: Get currently displayed template or first enabled template
-                  let t = null;
-                  
-                  if (templateManager.smartDetectionEnabled && templateManager.currentlyDisplayedTemplates.size === 1) {
-                    // Use the currently displayed template for screenshot
-                    const displayedTemplateKey = Array.from(templateManager.currentlyDisplayedTemplates)[0];
-                    t = templateManager.templatesArray.find(template => `${template.sortID} ${template.authorID}` === displayedTemplateKey);
-                  }
-                  
-                  // Fallback: Use first enabled template
-                  if (!t && templateManager.templatesArray) {
-                    for (const template of templateManager.templatesArray) {
-                      const templateKey = `${template.sortID} ${template.authorID}`;
-                      if (templateManager.isTemplateEnabled(templateKey)) {
-                        t = template;
-                        break;
-                      }
-                    }
-                  }
-                  
-                  // Final fallback: Use first template (backward compatibility)
-                  if (!t) {
-                    t = templateManager.templatesArray?.[0];
-                  }
-                  
-                  if (!t) {
-                    instance.handleDisplayError('No template loaded.');
-                    return;
-                  }
-                  
-                  // Auto-detect coordinates from active template
-                  if (!t.coords || t.coords.length !== 4) {
-                    instance.handleDisplayError('Template coordinates not available. Create a template first.');
-                    return;
-                  }
-                  
-                  const [tx, ty, px, py] = t.coords;
-                  if (!Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(px) || !Number.isFinite(py)) {
-                    instance.handleDisplayError('Invalid template coordinates detected.');
-                    return;
-                  }
-                  
-                  if (!t.imageWidth || !t.imageHeight) {
-                    // Attempt to infer from chunked tiles if missing
-                    try {
-                      const tiles = Object.keys(t.chunked || {});
-                      if (tiles.length > 0) {
-                        let minScaledX = Infinity, minScaledY = Infinity, maxScaledX = 0, maxScaledY = 0;
-                        const scale = templateManager.drawMult || 3;
-                        const tileSizeScaled = (templateManager.tileSize || 1000) * scale;
-                        for (const key of tiles) {
-                          const bmp = t.chunked[key];
-                          const [tX, tY, pX, pY] = key.split(',').map(Number);
-                          const startX = tX * tileSizeScaled + pX * scale;
-                          const startY = tY * tileSizeScaled + pY * scale;
-                          const endX = startX + bmp.width;
-                          const endY = startY + bmp.height;
-                          if (startX < minScaledX) minScaledX = startX;
-                          if (startY < minScaledY) minScaledY = startY;
-                          if (endX > maxScaledX) maxScaledX = endX;
-                          if (endY > maxScaledY) maxScaledY = endY;
-                        }
-                        t.imageWidth = Math.round((maxScaledX - minScaledX) / scale);
-                        t.imageHeight = Math.round((maxScaledY - minScaledY) / scale);
-                      }
-                    } catch (_) {}
-                  }
-                  if (!t.imageWidth || !t.imageHeight) {
-                    instance.handleDisplayError('Template size unavailable; create or reload the template first.');
-                    return;
-                  }
-                  const base = apiManager?.tileServerBase;
-                  if (!base) {
-                    instance.handleDisplayError('Tile server not detected yet; open the board to load tiles.');
-                    return;
-                  }
-                  const blob = await templateManager.buildTemplateAreaScreenshot(base, [tx, ty, px, py], [t.imageWidth, t.imageHeight]);
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  const ts = new Date().toISOString().replace(/[:.]/g,'-');
-                  a.download = `wplace_template_area_${String(tx).padStart(4,'0')},${String(ty).padStart(4,'0')}_${ts}.png`;
-                  document.body.appendChild(a);
-                  a.click();
-                  a.remove();
-                  setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  instance.handleDisplayStatus(`📸 Saved template area screenshot!\nLocation: Tile ${tx},${ty} • Pixel ${px},${py}\nSize: ${t.imageWidth}×${t.imageHeight}px`);
-                } catch (e) {
-                  console.error(e);
-                  instance.handleDisplayError('Failed to create screenshot');
-                }
-              });
-            }
-          ).buildElement()
-          // Clear All Storage button
-          .addButton({'id': 'bm-button-clear-storage', 'className': 'bm-help', innerHTML: icons.clearStorageIcon, 'title': 'Clear All Storage'}, (instance, button) => {
-            button.addEventListener('click', () => {
-              clearAllStorage(instance);
-            });
-          }).buildElement()
-          // Import Templates button
-          .addButton({'id': 'bm-button-import', 'className': 'bm-help', innerHTML: icons.uploadIcon, 'title': 'Import Templates'}, (instance, button) => {
-            button.addEventListener('click', () => {
-              showImportDialog(instance);
-            });
+          .addButton({'id': 'bm-button-home-edit', 'className': 'bm-help', 'textContent': '✏️', 'title': 'Home-Ort ändern'}, (instance, button) => {
+            button.onclick = () => openHomeDialog(homeOptions);
           }).buildElement()
           // Settings button (direct access)
           .addButton({'id': 'bm-button-settings-direct', 'className': 'bm-help', innerHTML: icons.settingsIcon, 'title': 'Settings (Quick Access)'}, (instance, button) => {
@@ -12294,7 +11700,6 @@ function buildCrosshairSettingsOverlay() {
   // Add all checkboxes
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowInformationHeader', 'Information Header'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowTemplateHeader', 'Template Header'));
-  checkboxContainer.appendChild(createVisibilityCheckbox('bmShowUsername', 'Username', 'bm-user-name'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowDroplets', 'Droplets', 'bm-user-droplets'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowNextLevel', 'Next Level', 'bm-user-nextlevel'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowFullCharge', 'Full Charge', 'bm-user-fullcharge'));
@@ -12840,608 +12245,4 @@ function buildCrosshairSettingsOverlay() {
     console.error('Failed to build Crosshair Settings overlay:', error);
     overlayMain.handleDisplayError('Failed to open Crosshair Settings');
   }
-}
-
-// Add Search Functionality
-function createSearchWindow() {
-  // Check if search window already exists to prevent duplicates
-  if (document.getElementById('skirk-search-draggable')) {
-    console.warn('Search window already exists, skipping creation');
-    return;
-  }
-
-  const searchPanel = document.createElement('div');
-  searchPanel.id = 'skirk-search-draggable';
-  searchPanel.innerHTML = `
-<div class="drag-handle"></div>
-<div class="hdr">
-  <h3>
-    <img class="skirk-icon" src="${icons.steveLogo}" alt="Steve Marble" style="width:42px;height:42px;">
-    Location Search
-  </h3>
-  <div class="actions">
-    <button id="skirk-location-btn">Location</button>
-    <button id="skirk-search-close">Close</button>
-  </div>
-</div>
-<div class="body">
-  <input type="text" id="skirk-search-input" placeholder="Search for a place...">
-  <div id="skirk-search-results"></div>
-  <div id="skirk-favorites-menu" style="display: none;">
-    <div id="skirk-favorites-header">
-      <div id="skirk-favorites-title" style="cursor: pointer;">
-        <span id="skirk-favorites-toggle">▼</span> ⭐ Favorites
-        <span id="skirk-favorites-count">0</span>
-      </div>
-
-      <button id="skirk-clear-favorites">Clear All</button>
-    </div>
-    <input type="text" id="skirk-favorites-filter" class="skirk-favorites-filter" placeholder="Filter favorites...">
-    <div id="skirk-favorites-list"></div>
-  </div>
-</div>`;
-  document.body.appendChild(searchPanel);
-
-  // Close logic
-  searchPanel.querySelector('#skirk-search-close').addEventListener('click', () => searchPanel.style.display = 'none');
-
-  // Favorites management
-  const FAVORITES_KEY = 'bm-search-favorites';
-  
-  function getFavorites() {
-    try {
-      const stored = localStorage.getItem(FAVORITES_KEY);
-      if (stored === null || stored === undefined) {
-        return [];
-      }
-      const parsed = JSON.parse(stored);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (error) {
-      console.error('Error getting favorites:', error);
-      return [];
-    }
-  }
-  
-  function getFilteredFavorites(filterValue) {
-    const list = getFavorites();
-    const query = (filterValue || '').toLowerCase();
-    if (!query) {return list;}
-    return list.filter(fav => {
-      const a = `${fav.primaryName || ''} ${fav.secondaryInfo || ''} ${fav.fullAddress || ''}`.toLowerCase();
-      return a.includes(query);
-    });
-  }
-  
-  function saveFavorites(favorites) {
-    try {
-      localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
-      updateFavoritesDisplay();
-    } catch (error) {
-      console.error('Error saving favorites:', error);
-    }
-  }
-  
-  function addFavorite(location) {
-    const favorites = getFavorites();
-    const exists = favorites.find(fav => fav.lat === location.lat && fav.lon === location.lon);
-    if (!exists) {
-      favorites.push(location);
-      saveFavorites(favorites);
-    }
-  }
-  
-  function removeFavorite(lat, lon) {
-    const favorites = getFavorites();
-    const filtered = favorites.filter(fav => !(fav.lat === lat && fav.lon === lon));
-    saveFavorites(filtered);
-  }
-  
-  function isFavorited(lat, lon) {
-    const favorites = getFavorites();
-    return favorites.some(fav => fav.lat === lat && fav.lon === lon);
-  }
-  
-  function updateFavoritesDisplay() {
-    const filterInput = searchPanel.querySelector('#skirk-favorites-filter');
-    const filterText = filterInput ? filterInput.value : '';
-    const allFavorites = getFavorites();
-    const favorites = getFilteredFavorites(filterText);
-    const favoritesMenu = searchPanel.querySelector('#skirk-favorites-menu');
-    const favoritesCount = searchPanel.querySelector('#skirk-favorites-count');
-    const favoritesList = searchPanel.querySelector('#skirk-favorites-list');
-    
-    // Always show total number saved, not filtered count
-    favoritesCount.textContent = allFavorites.length;
-    
-    if (allFavorites.length > 0) {
-      favoritesMenu.style.display = 'block';
-      favoritesList.innerHTML = '';
-      
-      if (favorites.length === 0) {
-        favoritesList.innerHTML = '<div class="skirk-no-results">No favorites match your filter</div>';
-        return;
-      }
-      
-      favorites.forEach(favorite => {
-        const favoriteItem = document.createElement('div');
-        favoriteItem.className = 'skirk-favorite-item';
-        
-        favoriteItem.innerHTML = `
-          <div class="skirk-result-content">
-            <div class="skirk-result-name">${favorite.primaryName}</div>
-            <div class="skirk-result-address">${favorite.secondaryInfo}</div>
-          </div>
-          <span class="skirk-favorite-remove" title="Remove from favorites">×</span>
-        `;
-        
-        // Click to navigate
-        favoriteItem.querySelector('.skirk-result-content').addEventListener('click', () => {
-          navigateToLocation(favorite.lat, favorite.lon);
-          searchPanel.style.display = 'none';
-        });
-        
-        // Click to remove
-        favoriteItem.querySelector('.skirk-favorite-remove').addEventListener('click', (e) => {
-          e.stopPropagation();
-          removeFavorite(favorite.lat, favorite.lon);
-        });
-        
-        favoritesList.appendChild(favoriteItem);
-      });
-    } else {
-      favoritesMenu.style.display = 'none';
-    }
-  }
-  
-  // Clear all favorites
-  searchPanel.querySelector('#skirk-clear-favorites').addEventListener('click', () => {
-    if (confirm('Are you sure you want to clear all favorites?')) {
-      saveFavorites([]);
-    }
-  });
-  
-  // Favorites filter input
-  const favoritesFilterInput = searchPanel.querySelector('#skirk-favorites-filter');
-  if (favoritesFilterInput) {
-    let favFilterTimeout;
-    const onFilterChange = () => {
-      clearTimeout(favFilterTimeout);
-      favFilterTimeout = setTimeout(() => updateFavoritesDisplay(), 120);
-    };
-    favoritesFilterInput.addEventListener('input', onFilterChange);
-  }
-  
-  // Initialize favorites display
-  updateFavoritesDisplay();
-
-  // Create modals
-  const locationModal = document.createElement('div');
-  locationModal.id = 'skirk-location-modal';
-  locationModal.innerHTML = `
-    <div id="skirk-location-dialog">
-      <h3>Add Custom Location</h3>
-      <div class="form-group">
-        <label for="location-name">Name:</label>
-        <input type="text" id="location-name" placeholder="e.g., My House, My Art, Work">
-      </div>
-      
-      <div class="form-group">
-        <label for="location-link">Paste wplace.live link:</label>
-        <input type="text" id="location-link" placeholder="https://wplace.live/?lat=-19.037942104984218&lng=-42.420498378222675&zoom=16.078281108991245">
-      </div>
-      
-      <div class="form-group" style="display: flex; gap: 8px;">
-        <div style="flex: 1;">
-          <label for="location-lat">Latitude:</label>
-          <input type="text" id="location-lat" placeholder="e.g., -23.5506507" readonly>
-        </div>
-        <div style="flex: 1;">
-          <label for="location-lon">Longitude:</label>
-          <input type="text" id="location-lon" placeholder="e.g., -46.6333824" readonly>
-        </div>
-      </div>
-      
-      <div class="button-group">
-        <button class="btn-secondary" id="location-cancel">Cancel</button>
-        <button class="btn-primary" id="location-save">Save to Favorites</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(locationModal);
-
-
-
-  // Location button logic
-  searchPanel.querySelector('#skirk-location-btn').addEventListener('click', () => {
-    locationModal.style.display = 'flex';
-    locationModal.querySelector('#location-name').focus();
-  });
-
-  // Add link parsing functionality
-  const linkInput = locationModal.querySelector('#location-link');
-  const latInput = locationModal.querySelector('#location-lat');
-  const lonInput = locationModal.querySelector('#location-lon');
-  
-  linkInput.addEventListener('input', () => {
-    const link = linkInput.value.trim();
-    if (!link) {
-      latInput.value = '';
-      lonInput.value = '';
-      return;
-    }
-    
-    // Extract lat and lng from wplace.live URL
-    const latMatch = link.match(/lat=([^&]+)/);
-    const lngMatch = link.match(/lng=([^&]+)/);
-    
-    if (latMatch && lngMatch) {
-      const lat = parseFloat(latMatch[1]);
-      const lng = parseFloat(lngMatch[1]);
-      
-      if (!isNaN(lat) && !isNaN(lng)) {
-        latInput.value = lat.toString();
-        lonInput.value = lng.toString();
-        latInput.style.color = '#4ade80'; // Green to indicate success
-        lonInput.style.color = '#4ade80';
-      } else {
-        latInput.value = '';
-        lonInput.value = '';
-        latInput.style.color = '#f87171'; // Red to indicate error
-        lonInput.style.color = '#f87171';
-      }
-    } else {
-      latInput.value = '';
-      lonInput.value = '';
-      latInput.style.color = '#f87171'; // Red to indicate invalid format
-      lonInput.style.color = '#f87171';
-    }
-  });
-
-  // Location modal logic
-  locationModal.querySelector('#location-cancel').addEventListener('click', () => {
-    locationModal.style.display = 'none';
-    locationModal.querySelector('#location-name').value = '';
-    locationModal.querySelector('#location-link').value = '';
-    locationModal.querySelector('#location-lat').value = '';
-    locationModal.querySelector('#location-lon').value = '';
-    latInput.style.color = '#f1f5f9'; // Reset color
-    lonInput.style.color = '#f1f5f9';
-  });
-
-  locationModal.querySelector('#location-save').addEventListener('click', () => {
-    const name = locationModal.querySelector('#location-name').value.trim();
-    const lat = locationModal.querySelector('#location-lat').value.trim();
-    const lon = locationModal.querySelector('#location-lon').value.trim();
-
-    if (!name || !lat || !lon) {
-      alert('Please fill all fields');
-      return;
-    }
-
-    if (isNaN(parseFloat(lat)) || isNaN(parseFloat(lon))) {
-      alert('Please enter valid coordinates');
-      return;
-    }
-
-    const locationData = {
-      lat: lat,
-      lon: lon,
-      primaryName: name,
-      secondaryInfo: `Custom Location (${lat}, ${lon})`,
-      fullAddress: ''
-    };
-
-    addFavorite(locationData);
-    locationModal.style.display = 'none';
-    locationModal.querySelector('#location-name').value = '';
-    locationModal.querySelector('#location-link').value = '';
-    locationModal.querySelector('#location-lat').value = '';
-    locationModal.querySelector('#location-lon').value = '';
-    latInput.style.color = '#f1f5f9'; // Reset color
-    lonInput.style.color = '#f1f5f9';
-  });
-
-  // Close modal on outside click
-  locationModal.addEventListener('click', (e) => {
-    if (e.target === locationModal) {
-      locationModal.querySelector('#location-cancel').click();
-    }
-  });
-
-  // Favorites collapse toggle
-  let favoritesCollapsed = false;
-  searchPanel.querySelector('#skirk-favorites-title').addEventListener('click', () => {
-    favoritesCollapsed = !favoritesCollapsed;
-    const toggle = searchPanel.querySelector('#skirk-favorites-toggle');
-    const list = searchPanel.querySelector('#skirk-favorites-list');
-    
-    if (favoritesCollapsed) {
-      toggle.classList.add('collapsed');
-      list.style.display = 'none';
-    } else {
-      toggle.classList.remove('collapsed');
-      list.style.display = 'block';
-    }
-  });
-
-
-
-
-
-  // Drag logic
-  const dragHandle = searchPanel.querySelector('.drag-handle');
-  let isDragging = false, dragOriginX = 0, dragOriginY = 0, dragOffsetX = 0, dragOffsetY = 0, animationId = 0;
-
-  function getTransformXY(el) {
-    const computed = window.getComputedStyle(el).transform;
-    if (computed && computed !== 'none') {
-      const matrix = new DOMMatrix(computed);
-      return [matrix.m41, matrix.m42];
-    }
-    return [0, 0];
-  }
-
-  function animate() {
-    if (isDragging) {
-      searchPanel.style.transform = `translate(${dragOffsetX}px, ${dragOffsetY}px)`;
-      animationId = requestAnimationFrame(animate);
-    }
-  }
-
-  function startDrag(clientX, clientY) {
-    isDragging = true;
-    searchPanel.classList.add('dragging');
-    const rect = searchPanel.getBoundingClientRect();
-    let [curX, curY] = getTransformXY(searchPanel);
-    dragOriginX = clientX - rect.left;
-    dragOriginY = clientY - rect.top;
-    searchPanel.style.left = "0px";
-    searchPanel.style.top = "0px";
-    searchPanel.style.right = "auto";
-    searchPanel.style.bottom = "auto";
-    searchPanel.style.position = "fixed";
-    if (curX === 0 && curY === 0) {
-      dragOffsetX = rect.left;
-      dragOffsetY = rect.top;
-      searchPanel.style.transform = `translate(${dragOffsetX}px, ${dragOffsetY}px)`;
-    } else {
-      dragOffsetX = curX;
-      dragOffsetY = curY;
-    }
-    document.body.style.userSelect = "none";
-    if (animationId) cancelAnimationFrame(animationId);
-    animate();
-  }
-
-  function stopDrag() {
-    isDragging = false;
-    if (animationId) cancelAnimationFrame(animationId);
-    document.body.style.userSelect = "";
-    searchPanel.classList.remove('dragging');
-  }
-
-  function doDrag(clientX, clientY) {
-    if (!isDragging) return;
-    dragOffsetX = clientX - dragOriginX;
-    dragOffsetY = clientY - dragOriginY;
-  }
-
-  dragHandle.addEventListener("mousedown", function(e) {
-    e.preventDefault();
-    startDrag(e.clientX, e.clientY);
-  });
-
-  document.addEventListener("mousemove", function(e) {
-    if (isDragging) doDrag(e.clientX, e.clientY);
-  }, { passive: true });
-
-  document.addEventListener("mouseup", stopDrag);
-
-  dragHandle.addEventListener("touchstart", function(e) {
-    const touch = e?.touches?.[0];
-    if (touch) {
-      startDrag(touch.clientX, touch.clientY);
-      e.preventDefault();
-    }
-  }, { passive: false });
-
-  document.addEventListener("touchmove", function(e) {
-    if (isDragging) {
-      const touch = e?.touches?.[0];
-      if (!touch) return;
-      doDrag(touch.clientX, touch.clientY);
-      e.preventDefault();
-    }
-  }, { passive: false });
-
-  document.addEventListener("touchend", stopDrag);
-  document.addEventListener("touchcancel", stopDrag);
-
-  // Search functionality
-  const searchInput = searchPanel.querySelector('#skirk-search-input');
-  const resultsContainer = searchPanel.querySelector('#skirk-search-results');
-
-  function searchLocation(query) {
-    return new Promise((resolve, reject) => {
-      debugLog('Searching for:', query);
-      GM_xmlhttpRequest({
-        method: 'GET',
-        url: `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`,
-        headers: {
-          'User-Agent': 'BlueMarble-Search-UserScript/1.0'
-        },
-        onload: function(response) {
-          debugLog('Search API Response Status:', response.status);
-          debugLog('Search API Response Text:', response.responseText);
-          try {
-            const data = JSON.parse(response.responseText);
-            debugLog('Parsed data:', data);
-            resolve(data);
-          } catch (error) {
-            console.error('JSON Parse error:', error);
-            reject(error);
-          }
-        },
-        onerror: function(error) {
-          console.error('Search API error:', error);
-          reject(error);
-        }
-      });
-    });
-  }
-
-  function navigateToLocation(lat, lon) {
-    const navigationMethod = Settings.getNavigationMethod();
-    
-    if (navigationMethod === 'openurl') {
-    const zoom = 13.62;
-    const url = `https://wplace.live/?lat=${lat}&lng=${lon}&zoom=${zoom}`;
-    
-    // Open in current tab (like the original)
-    window.location.href = url;
-    } else {
-      flyToLatLng(lat, lon);
-    }
-  }
-
-  function displayResults(results) {
-    debugLog('Search results received:', results);
-    
-    if (results.length === 0) {
-      resultsContainer.innerHTML = '<div class="skirk-no-results">No results found</div>';
-      return;
-    }
-
-    resultsContainer.innerHTML = '';
-    results.forEach(result => {
-      debugLog('Raw result object:', result);
-      debugLog('Object keys:', Object.keys(result));
-      
-      // Try to access properties directly from the raw object
-      const displayName = result['display_name'] || result['name'] || 'Unknown location';
-      const lat = result['lat'];
-      const lon = result['lon'];
-      
-      debugLog('Extracted values:', {
-        displayName: displayName,
-        lat: lat,
-        lon: lon
-      });
-      
-      const resultItem = document.createElement('div');
-      resultItem.className = 'skirk-search-result';
-
-      // Store lat/lon directly on the element as data attributes
-      resultItem.dataset.lat = String(lat || '');
-      resultItem.dataset.lon = String(lon || '');
-
-      // Show primary name + first part of address for better context
-      const nameParts = displayName.split(',');
-      const primaryName = nameParts[0]?.trim() || 'Unknown';
-      const secondaryInfo = nameParts.slice(1, 3).join(',').trim(); // Show next 2 parts
-      const fullAddress = nameParts.slice(3).join(',').trim(); // Rest of address
-
-      debugLog('Display parts:', {
-        primaryName: primaryName,
-        secondaryInfo: secondaryInfo,
-        fullAddress: fullAddress
-      });
-
-      resultItem.innerHTML = `
-        <div class="skirk-result-content">
-          <div class="skirk-result-name">${primaryName}</div>
-          ${secondaryInfo ? `<div class="skirk-result-address secondary">${secondaryInfo}</div>` : ''}
-          ${fullAddress ? `<div class="skirk-result-address">${fullAddress}</div>` : ''}
-        </div>
-        <span class="skirk-favorite-star ${isFavorited(lat, lon) ? 'favorited' : ''}" title="Add to favorites">★</span>
-      `;
-
-      // Handle content click (navigation)
-      resultItem.querySelector('.skirk-result-content').addEventListener('click', (e) => {
-        const latStr = e.currentTarget.parentElement.dataset.lat;
-        const lonStr = e.currentTarget.parentElement.dataset.lon;
-        debugLog('=== NAVIGATION DEBUG ===');
-        debugLog('Clicking result with lat:', latStr, 'lon:', lonStr);
-        debugLog('URL will be:', `https://wplace.live/?lat=${latStr}&lng=${lonStr}&zoom=14.62`);
-        
-        if (latStr && lonStr && latStr !== 'undefined' && lonStr !== 'undefined') {
-          navigateToLocation(latStr, lonStr);
-          searchPanel.style.display = 'none';
-          searchInput.value = '';
-          resultsContainer.innerHTML = '';
-        } else {
-          console.error('Invalid coordinates, not navigating');
-          alert('Error: Invalid coordinates for this location');
-        }
-      });
-
-      // Handle star click (favorites)
-      resultItem.querySelector('.skirk-favorite-star').addEventListener('click', (e) => {
-        e.stopPropagation();
-        const star = e.target;
-        const isFav = star.classList.contains('favorited');
-        
-        if (isFav) {
-          removeFavorite(lat, lon);
-          star.classList.remove('favorited');
-          star.title = 'Add to favorites';
-        } else {
-          const locationData = {
-            lat: lat,
-            lon: lon,
-            primaryName: primaryName,
-            secondaryInfo: secondaryInfo || '',
-            fullAddress: fullAddress || ''
-          };
-          addFavorite(locationData);
-          star.classList.add('favorited');
-          star.title = 'Remove from favorites';
-        }
-      });
-
-      resultsContainer.appendChild(resultItem);
-    });
-  }
-
-  async function handleSearch() {
-    const query = searchInput.value.trim();
-    if (!query) return;
-
-    resultsContainer.innerHTML = '<div class="skirk-loading">Searching...</div>';
-
-    try {
-      const results = await searchLocation(query);
-      displayResults(results);
-    } catch (error) {
-      console.error('Search error:', error);
-      resultsContainer.innerHTML = '<div class="skirk-no-results">Error searching. Please try again.</div>';
-    }
-  }
-
-  searchInput.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  });
-
-  let searchTimeout;
-  searchInput.addEventListener('input', () => {
-    clearTimeout(searchTimeout);
-    
-    const query = searchInput.value.trim();
-    if (!query) {
-      // Clear results when search is empty
-      resultsContainer.innerHTML = '';
-      return;
-    }
-    
-    searchTimeout = setTimeout(handleSearch, 500); // Debounce search
-  });
-}
-
-// Initialize search window when DOM is ready - FIXED LOGIC
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', createSearchWindow);
-} else {
-  createSearchWindow();
 }
