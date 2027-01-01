@@ -121,6 +121,48 @@ export function createMatcher(indexes, metric = 'lab') {
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 
+/** Brings out edges and small details IN PLACE, so they survive the conversion to few colors (unsharp mask, 3x3).
+ * @param {Uint8ClampedArray} data - RGBA
+ * @param {number} width
+ * @param {number} height
+ * @param {number} amount - 0 = nothing, 1 = clearly visible
+ * @param {() => boolean} [isCancelled]
+ * @returns {Promise<boolean>} false = cancelled
+ * @since 1.5.0
+ */
+export async function enhanceDetails(data, width, height, amount, isCancelled = () => false) {
+  if (!(amount > 0)) return true;
+  const source = data.slice();
+  let sliceStart = Date.now();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (source[i + 3] < ALPHA_MIN || (source[i] | (source[i + 1] << 8) | (source[i + 2] << 16)) === DEFACE) continue;
+      let r = 0, g = 0, b = 0, weights = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        if (y + dy < 0 || y + dy >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (x + dx < 0 || x + dx >= width) continue;
+          const j = i + (dy * width + dx) * 4;
+          if (source[j + 3] < ALPHA_MIN) continue; // the invisible color of transparent pixels must not leak in
+          const weight = (dx ? 1 : 2) * (dy ? 1 : 2);
+          r += source[j] * weight; g += source[j + 1] * weight; b += source[j + 2] * weight;
+          weights += weight;
+        }
+      }
+      data[i] = source[i] + amount * (source[i] - r / weights); // the array clamps to 0-255
+      data[i + 1] = source[i + 1] + amount * (source[i + 1] - g / weights);
+      data[i + 2] = source[i + 2] + amount * (source[i + 2] - b / weights);
+    }
+    if (Date.now() - sliceStart > SLICE_MS) {
+      await pause();
+      if (isCancelled()) return false;
+      sliceStart = Date.now();
+    }
+  }
+  return true;
+}
+
 /** Converts RGBA pixels to palette colors IN PLACE.
  * @param {Uint8ClampedArray} data - RGBA
  * @param {number} width

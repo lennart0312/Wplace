@@ -7,7 +7,7 @@
  * @since 1.4.0 (Steve Marble)
  */
 
-import { convertToPalette, createMatcher, getPaletteIndexes, inspectPixels } from './colorConverter.js';
+import { convertToPalette, createMatcher, enhanceDetails, getPaletteIndexes, inspectPixels } from './colorConverter.js';
 import { reloadMapTiles } from './steveTools.js';
 
 const WORLD = 2048000; // pixels of the whole canvas per side (2048 tiles with 1000 pixels)
@@ -68,6 +68,7 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
   const ratio = source.width / source.height;
   const box = { x: 0, y: 0, w: source.width, h: source.height }; // in canvas pixels
   let smooth = !source.pixelArt;
+  let detail = 0; // 0-2, not saved: finished pixel pictures must stay as they are
   let locked = true; // keep the aspect ratio
   let fixed = false; // drag the map instead of the picture
   let closed = false;
@@ -134,6 +135,8 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
           <option value="1">Weich (Fotos)</option>
           <option value="0">Scharf (Pixel-Art)</option>
         </select>
+        <span>Details</span>
+        <input type="range" data-detail min="0" max="200" step="25" value="0" title="Hebt Kanten und feine Details hervor, bevor die Farben angepasst werden">
         <span>Deckkraft</span>
         <input type="range" data-opacity min="10" max="100" step="5">
       </div>
@@ -240,7 +243,9 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
       const picture = resample(source.canvas, w, h, smooth);
       const context = picture.getContext('2d', { willReadFrequently: true });
       const image = context.getImageData(0, 0, w, h);
-      const stats = await convertToPalette(image.data, w, h, matcher, settings['dithering'], () => closed || id !== run);
+      const cancelled = () => closed || id !== run;
+      if (!await enhanceDetails(image.data, w, h, detail, cancelled)) return;
+      const stats = await convertToPalette(image.data, w, h, matcher, settings['dithering'], cancelled);
       if (!stats || closed || id !== run) return;
       canvas.width = w;
       canvas.height = h;
@@ -348,6 +353,7 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
   });
   $('[data-smooth]').value = smooth ? '1' : '0';
   $('[data-smooth]').onchange = (e) => { smooth = e.target.value === '1'; scheduleConversion(); };
+  $('[data-detail]').oninput = (e) => { detail = Number(e.target.value) / 100; scheduleConversion(); };
   $('[data-dither]').checked = settings['dithering'];
   $('[data-dither]').onchange = (e) => { settings['dithering'] = e.target.checked; save(); scheduleConversion(); };
   const applyOpacity = () => { canvas.style.opacity = settings['opacity'] / 100; };
