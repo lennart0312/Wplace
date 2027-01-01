@@ -81,8 +81,6 @@ function renderUpdateNotice() {
   card.title = `Installiert: v${getInstalledVersion()} – Klick öffnet die Tampermonkey-Update-Seite. Danach wplace neu laden.`;
   // The minimized panel is only ~70px wide: only the dot fits
   card.style.display = document.getElementById('bm-overlay').getBoundingClientRect().width < 140 ? 'none' : '';
-  dot.style.left = `${logo.offsetLeft + logo.offsetWidth - 6}px`;
-  dot.style.top = `${logo.offsetTop - 4}px`;
 }
 
 function injectStyles() {
@@ -97,8 +95,9 @@ function injectStyles() {
     #steve-update b { color:#f1f5f9; font-weight:600; }
     #steve-update .steve-update-text { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; }
     #steve-update .steve-update-action { color:#60a5fa; font-weight:600; }
-    #bm-title-container { position:relative; }
-    #steve-update-dot { position:absolute; width:10px; height:10px; border-radius:50%; background:#3b82f6; border:2px solid #0f172a; box-sizing:border-box; pointer-events:none; }
+    /* Takes no room itself (the margin eats the gap of the title row), the dot hangs at the corner of the logo */
+    #steve-update-dot { position:relative; align-self:flex-start; width:0; margin-left:-.5rem; }
+    #steve-update-dot::before { content:''; position:absolute; left:-6px; top:-3px; width:10px; height:10px; border-radius:50%; background:#3b82f6; border:2px solid #0f172a; box-sizing:border-box; pointer-events:none; }
   `;
   document.head.appendChild(style);
 }

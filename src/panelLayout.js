@@ -61,18 +61,19 @@ function sections() {
   if (!overlay) return [];
   const separators = [...overlay.querySelectorAll('#bm-separator')];
   const infoSep = separators.find(s => /Information/.test(s.textContent));
+  const coordsSep = separators.find(s => /Coordinates/.test(s.textContent));
   const tplSep = separators.find(s => /Template/.test(s.textContent));
   const tracker = document.getElementById('bm-mini-tracker');
   const status = overlay.querySelector('textarea');
   const statusHeader = document.getElementById('bm-status-header');
   return [
     { key: 'info', label: 'Information', title: infoSep?.querySelector('#bm-separator-text'), body: () => [document.getElementById('bm-contain-userinfo')] },
+    { key: 'coords', label: 'Coordinates', title: coordsSep?.querySelector('#bm-separator-text'), body: () => [document.getElementById('bm-contain-coords')] },
     { key: 'template', label: 'Template', title: tplSep?.querySelector('#bm-separator-text'), body: () => {
       // The Color Filter button stays visible: it is used all the time, the rest rarely
       const buttons = document.getElementById('bm-contain-buttons-template');
       const keep = document.getElementById('bm-button-color-filter');
-      const rest = buttons ? [...buttons.children].filter(c => c !== keep && !c.contains(keep)) : [];
-      return [document.getElementById('bm-contain-coords'), ...rest];
+      return buttons ? [...buttons.children].filter(c => c !== keep && !c.contains(keep)) : [];
     } },
     { key: 'progress', boxed: true, label: 'Template Progress', title: tracker?.querySelector('.tracker-title'), body: () => tracker ? [...tracker.children].slice(1) : [] },
     { key: 'status', label: 'Status', title: statusHeader, body: () => [status] },

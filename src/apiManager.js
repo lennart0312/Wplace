@@ -5,7 +5,7 @@
  */
 
 import TemplateManager from "./templateManager.js";
-import { escapeHTML, numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
+import { numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
 import { notifyCanvasChange } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
 
@@ -124,13 +124,6 @@ export default class ApiManager {
           
           // Log paint data for debugging
           debugLog('Steve Marble: Paint Data:', this.userPaintData);
-          
-          overlay.updateInnerHTML('bm-user-name-content', `<b>Username:</b> ${escapeHTML(dataJSON['name'])}`); // Updates the text content of the username field
-          try {
-            const show = JSON.parse(localStorage.getItem('bmShowUsername') ?? 'true');
-            const el = document.getElementById('bm-user-name');
-            if (el) el.style.display = show ? '' : 'none';
-          } catch(_) {}
           
           overlay.updateInnerHTML('bm-user-droplets-content', `<b>Droplets:</b> ${new Intl.NumberFormat().format(dataJSON['droplets'])}`); // Updates the text content of the droplets field
           try {

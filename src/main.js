@@ -3372,9 +3372,9 @@ function buildOverlayMain() {
             // Each element is documented with its purpose for maintainability
                           const elementsToToggle = [
                 '#bm-overlay h1',                    // Main title "Blue Marble"
-                '#bm-contain-userinfo',              // User information section (username, droplets, level)
+                '#bm-contain-userinfo',              // User information section (droplets, level, charge)
                 '#bm-overlay #bm-separator',         // Visual separator lines
-                '#bm-contain-automation > *:not(#bm-contain-coords)', // Automation section excluding coordinates
+                '#bm-contain-automation > *', // Automation section
                 'div:has(> #bm-input-file-template)', // Template file upload interface container
                 '#bm-contain-buttons-action',        // Action buttons container
                 `#${instance.outputStatusId}`        // Status log textarea for user feedback
@@ -3602,7 +3602,7 @@ function buildOverlayMain() {
           });
         }
       ).buildElement()
-      .addHeader(1, {'textContent': 'Steve Marble'}).buildElement()
+      .addHeader(1, {'innerHTML': 'Steve Marble <span id="bm-byline">by lennart0312</span>'}).buildElement()
     .buildElement()
 
     .addDiv({ 
@@ -3625,10 +3625,6 @@ function buildOverlayMain() {
     .buildElement()
 
     .addDiv({'id': 'bm-contain-userinfo'})
-      .addDiv({'id': 'bm-user-name'})
-        .addDiv({'id': 'bm-user-icon', innerHTML: icons.userIcon}).buildElement()
-        .addP({'id': 'bm-user-name-content', innerHTML: '<b>Username:</b> loading...'}).buildElement()
-      .buildElement()
       .addDiv({'id': 'bm-user-droplets'})
         .addDiv({'id': 'bm-user-droplets-icon', innerHTML: icons.dropletIcon}).buildElement()
         .addP({'id': 'bm-user-droplets-content', innerHTML: '<b>Droplets:</b> loading...'}).buildElement()
@@ -3643,6 +3639,40 @@ function buildOverlayMain() {
       .buildElement()
     .buildElement()
     
+
+    .addDiv({ id: 'bm-separator' })
+      .addHr().buildElement()
+      .addDiv({ id: 'bm-separator-text'})
+        .addDiv({ innerHTML: icons.pinIcon }).buildElement()
+        .addP({ textContent: 'Coordinates' }).buildElement()
+        .buildElement()
+      .addHr().buildElement()
+    .buildElement()
+
+    .addDiv({'id': 'bm-contain-coords'})
+      .addDiv({ id: 'bm-contain-inputs'})
+        .addP({ textContent: 'Tile: '}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-tx', 'placeholder': 'T1 X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-ty', 'placeholder': 'T1 Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-px', 'placeholder': 'Px X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addInput({'type': 'number', 'id': 'bm-input-py', 'placeholder': 'Px Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
+        .addButton({'id': 'bm-button-coords', 'innerHTML': icons.pointerIcon + 'Detect', title: 'Set the location to the pixel you\'ve selected'},
+          (instance, button) => {
+            button.onclick = () => {
+              const coords = instance.apiManager?.coordsTilePixel; // Retrieves the coords from the API manager
+              if (!coords?.[0]) {
+                instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?');
+                return;
+              }
+              instance.updateInnerHTML('bm-input-tx', coords?.[0] || '');
+              instance.updateInnerHTML('bm-input-ty', coords?.[1] || '');
+              instance.updateInnerHTML('bm-input-px', coords?.[2] || '');
+              instance.updateInnerHTML('bm-input-py', coords?.[3] || '');
+            }
+          }
+        ).buildElement()
+      .buildElement()
+    .buildElement()
 
     .addDiv({ 
       id: 'bm-separator', 
@@ -3670,35 +3700,6 @@ function buildOverlayMain() {
       // .addCheckbox({'id': 'bm-input-possessed', 'textContent': 'Possessed', 'checked': true}).buildElement()
       // .addButtonHelp({'title': 'Controls the website as if it were possessed.'}).buildElement()
       // .addBr().buildElement()
-      .addDiv({'id': 'bm-contain-coords'})
-        .addDiv({ id: 'bm-coords-title' })
-          .addDiv({ innerHTML: icons.pinIcon }).buildElement()
-          .addP({ innerHTML: 'Coordinates:' }).buildElement()
-          .addButton({'id': 'bm-button-coords', 'innerHTML': icons.pointerIcon + 'Detect', title: 'Set the location to the pixel you\'ve selected'},
-            (instance, button) => {
-              button.onclick = () => {
-                const coords = instance.apiManager?.coordsTilePixel; // Retrieves the coords from the API manager
-                if (!coords?.[0]) {
-                  instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?');
-                  return;
-                }
-                instance.updateInnerHTML('bm-input-tx', coords?.[0] || '');
-                instance.updateInnerHTML('bm-input-ty', coords?.[1] || '');
-                instance.updateInnerHTML('bm-input-px', coords?.[2] || '');
-                instance.updateInnerHTML('bm-input-py', coords?.[3] || '');
-              }
-            }
-          ).buildElement()
-        .buildElement()
-        .addDiv({ id: 'bm-contain-inputs'})
-          .addP({ textContent: 'Tile: '}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-tx', 'placeholder': 'T1 X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-ty', 'placeholder': 'T1 Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-px', 'placeholder': 'Px X', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-          .addInput({'type': 'number', 'id': 'bm-input-py', 'placeholder': 'Px Y', 'min': 0, 'max': 2047, 'step': 1, 'required': true}).buildElement()
-        .buildElement()
-      .buildElement()
-      
       // Color Menu
       .addDiv({ 
         id: 'bm-color-menu',
@@ -11699,7 +11700,6 @@ function buildCrosshairSettingsOverlay() {
   // Add all checkboxes
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowInformationHeader', 'Information Header'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowTemplateHeader', 'Template Header'));
-  checkboxContainer.appendChild(createVisibilityCheckbox('bmShowUsername', 'Username', 'bm-user-name'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowDroplets', 'Droplets', 'bm-user-droplets'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowNextLevel', 'Next Level', 'bm-user-nextlevel'));
   checkboxContainer.appendChild(createVisibilityCheckbox('bmShowFullCharge', 'Full Charge', 'bm-user-fullcharge'));
