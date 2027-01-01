@@ -1,3 +1,4 @@
+import { hasScriptStorage, writeTemplateData } from './templateStorage.js';
 import Template from "./Template.js";
 import { base64ToUint8, uint8ToBase64, numberToEncoded, debugLog, encodePngFast } from "./utils.js";
 import { clearFrozenTileCache } from "./tileManager.js";
@@ -286,35 +287,8 @@ export default class TemplateManager {
     
     // Try TamperMonkey storage first
     try {
-      if (typeof GM !== 'undefined' && GM.setValue) {
-        // Chunk if too large for TM or browser storage limitations
-        const CHUNK_SIZE = 900000; // ~0.9MB per chunk
-        if (data.length > CHUNK_SIZE) {
-          const parts = Math.ceil(data.length / CHUNK_SIZE);
-          // Clear single key
-          try { await GM.deleteValue?.('bmTemplates'); } catch (_) {}
-          await GM.setValue('bmTemplates_chunkCount', parts);
-          for (let i = 0; i < parts; i++) {
-            const slice = data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-            await GM.setValue(`bmTemplates_part_${i}`, slice);
-          }
-          await GM.setValue('bmTemplates_timestamp', timestamp);
-          debugLog(`Templates stored in TamperMonkey (chunked x${parts})`);
-        } else {
-          await GM.setValue('bmTemplates', data);
-          await GM.setValue('bmTemplates_timestamp', timestamp);
-          // Clear any previous chunked keys
-          try {
-            const count = await GM.getValue('bmTemplates_chunkCount', 0);
-            for (let i = 0; i < count; i++) await GM.deleteValue(`bmTemplates_part_${i}`);
-            await GM.deleteValue('bmTemplates_chunkCount');
-          } catch (_) {}
-        }
-        return;
-      } else if (typeof GM_setValue !== 'undefined') {
-        // Legacy GM_* APIs (synchronous) - use no-chunk or minimal chunk via localStorage fallback below
-        GM_setValue('bmTemplates', data);
-        GM_setValue('bmTemplates_timestamp', timestamp);
+      if (hasScriptStorage()) {
+        await writeTemplateData(data, timestamp);
         return;
       }
     } catch (error) {
