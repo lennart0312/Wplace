@@ -25,7 +25,7 @@ export default class ApiManager {
     this.disableAll = false; // Should the entire userscript be disabled?
     this.coordsTilePixel = []; // Contains the last detected tile/pixel coordinate pair requested
     this.templateCoordsTilePixel = []; // Contains the last "enabled" template coords
-    this.tileServerBase = null; // Remember last seen tile server base URL
+
     this.extraColorsBitmap = null; // Unlocked premium colors, null = not logged in yet
   }
 
@@ -195,14 +195,13 @@ export default class ApiManager {
           let tileCoordsTile = data['endpoint'].split('/');
           tileCoordsTile = [parseInt(tileCoordsTile[tileCoordsTile.length - 2]), parseInt(tileCoordsTile[tileCoordsTile.length - 1].replace('.png', ''))];
 
-          // Persist tile server base URL for screenshot pulls
+          // Season number from the tile URL, e.g. https://wplace.live/api/files/s0/tiles
           try {
             const endpointFull = data['endpoint'] || '';
             const parts = endpointFull.split('?')[0].split('/');
             const idx = parts.lastIndexOf('tiles');
             if (idx > 0) {
               const base = parts.slice(0, idx + 1).join('/');
-              this.tileServerBase = base; // e.g., https://wplace.live/api/files/s0/tiles
               const seasonMatch = base.match(/\/s(\d+)\/tiles$/);
               if (seasonMatch) pixelTracker.season = Number(seasonMatch[1]);
             }

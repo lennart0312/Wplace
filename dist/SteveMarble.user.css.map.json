@@ -107,5 +107,7 @@
   "bm-update-button": "bm-2y",
   "bm-update-pulse": "bm-2G",
   "bm-update-style": "bm-2H",
-  "bm-tile-id": "bm-3b"
+  "bm-tile-id": "bm-3b",
+  "bm-button-home-edit": "bm-2e",
+  "bm-button-home": "bm-2E"
 }

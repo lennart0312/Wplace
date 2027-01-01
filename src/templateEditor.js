@@ -28,7 +28,7 @@ function pixelToLngLat(x, y) {
 }
 
 /** Map coordinates -> canvas pixel (with fraction) */
-function lngLatToPixel(lng, lat) {
+export function lngLatToPixel(lng, lat) {
   const sin = Math.sin(lat * Math.PI / 180);
   return [(lng + 180) / 360 * WORLD, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * WORLD];
 }

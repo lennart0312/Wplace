@@ -152,7 +152,11 @@ div#bm-overlay {
   background-color: #2190ED !important; /* Force blue background for all bm-help buttons */
 }
 
-/* FORÇA o botão Clear Storage a não herdar CSS do pause-tiles */
+/* Home button: takes the free space of its row */
+#bm-button-home {
+  flex: 1;
+}
+
 #bm-overlay .bm-help {
   background-color: #2190ED !important;
   grid-row: unset !important;
@@ -524,7 +528,6 @@ div:has(> #bm-input-file-template) > button {
 
 /* Delete button moved to help section - uses .bm-help styles */
 
-/* Clear Storage button uses the same bm-help class - SIMPLE! */
 
 /* Row 2: Manage (full width) */
 #bm-button-manage {
