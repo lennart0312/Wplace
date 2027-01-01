@@ -18,6 +18,16 @@ let activeTab = 'finder';
 let finderCursor = new Map(); // colorKey -> index of the next pixel for "Next"
 let changesFilter = 'problems';
 let renderTimer = null;
+let changesHelpOpen = false;
+
+const svg = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+const ICON_CLOSE = svg('<path d="M18 6 6 18M6 6l12 12"/>');
+const ICON_REFRESH = svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>');
+const ICON_PIN = svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>');
+const ICON_USER = svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>');
+
+/** HTML of an on/off switch. @param {string} attribute - data attribute to find it again */
+const switchHTML = (attribute, on, label) => `<button type="button" role="switch" class="bmst-switch" ${attribute} aria-checked="${!!on}" aria-label="${label}"></button>`;
 
 const HIDE_DONE_KEY = 'bmHideDoneColors';
 const FINDER_LIMIT_KEY = 'bmFinderLimit';
@@ -87,6 +97,7 @@ export function setHideDoneColors(enabled) {
   try { localStorage.setItem(HIDE_DONE_KEY, JSON.stringify(!!enabled)); } catch (_) {}
   applyHideDoneColors(!!enabled);
   document.querySelectorAll('.bm-hide-done-toggle').forEach(b => updateHideDoneButton(b));
+  panel?.querySelector('[data-hide-done]')?.setAttribute('aria-checked', String(!!enabled));
 }
 
 function applyHideDoneColors(enabled) {
@@ -94,14 +105,13 @@ function applyHideDoneColors(enabled) {
 }
 
 /** Creates a toggle button for the color filter ("0 Left ausblenden") */
-export function createHideDoneButton(compact = false) {
+export function createHideDoneButton() {
   const btn = document.createElement('button');
   btn.className = 'bm-hide-done-toggle';
   btn.type = 'button';
-  btn.setAttribute('data-compact', compact ? '1' : '0');
   btn.style.cssText = `
-    padding: ${compact ? '2px 6px' : '6px 10px'}; border-radius: 6px; cursor: pointer; white-space: nowrap;
-    border: 1px solid rgba(255,255,255,0.2); color: white; font-size: ${compact ? '0.75em' : '0.85em'};
+    padding: 2px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+    border: 1px solid rgba(255,255,255,0.2); color: white; font-size: 0.75em;
   `;
   btn.onclick = (e) => { e.stopPropagation(); setHideDoneColors(!getHideDoneColors()); };
   updateHideDoneButton(btn);
@@ -110,8 +120,7 @@ export function createHideDoneButton(compact = false) {
 
 function updateHideDoneButton(btn) {
   const on = getHideDoneColors();
-  const compact = btn.getAttribute('data-compact') === '1';
-  btn.textContent = on ? (compact ? '👁 0 Left' : '👁 Fertige einblenden') : (compact ? '🙈 0 Left' : '🙈 Fertige (0 Left) ausblenden');
+  btn.textContent = on ? '👁 0 Left' : '🙈 0 Left';
   btn.title = on ? 'Farben mit 0 Left wieder anzeigen' : 'Farben mit 0 Left (und ungenutzte Farben) ausblenden';
   btn.style.background = on ? 'linear-gradient(135deg, #10b981, #059669)' : 'rgba(0,0,0,0.3)';
 }
@@ -289,18 +298,21 @@ function buildPanel() {
   panel.id = 'bm-steve-tools';
   panel.innerHTML = `
     <div class="bmst-head">
-      <b>🧰 Steve Tools</b>
-      <div class="bmst-tabs">
-        <button data-tab="finder">🔎 Pixel Finder</button>
-        <button data-tab="changes">🚨 Änderungen <span id="bmst-badge"></span></button>
-        <button data-tab="display">🎨 Anzeige</button>
-      </div>
-      <button class="bmst-close" title="Schließen">✕</button>
+      <b>Steve Tools</b>
+      <button class="bmst-icon" data-close title="Schließen">${ICON_CLOSE}</button>
     </div>
-    <div class="bmst-errormap"><button class="bmst-btn" data-errormap></button><span class="bmst-muted" data-errormap-info></span></div>
+    <div class="bmst-tabs">
+      <button data-tab="finder">Pixel Finder</button>
+      <button data-tab="changes">Änderungen<span id="bmst-badge"></span></button>
+      <button data-tab="display">Anzeige</button>
+    </div>
+    <div class="bmst-errormap bmst-setting">
+      <div><b>Error Map</b><div class="bmst-hint" data-errormap-info></div></div>
+      ${switchHTML('data-errormap', false, 'Error Map')}
+    </div>
     <div class="bmst-body"></div>
   `;
-  panel.querySelector('.bmst-close').onclick = () => { panel.remove(); panel = null; };
+  panel.querySelector('[data-close]').onclick = () => { panel.remove(); panel = null; };
   panel.querySelectorAll('.bmst-tabs button').forEach(b => {
     b.onclick = () => { activeTab = b.getAttribute('data-tab'); render(); };
   });
@@ -326,14 +338,16 @@ function scheduleRender(tab = 'changes') {
 function updateErrorMapBar() {
   if (!panel) return;
   const on = ctx.errorMap.isEnabled();
-  const btn = panel.querySelector('[data-errormap]');
-  const label = `🗺️ Error Map: ${on ? 'an' : 'aus'}`;
-  if (btn.textContent !== label) btn.textContent = label;
-  btn.classList.toggle('on', on);
-  btn.title = on ? 'Ausschalten' : 'Einschalten: Grün = richtig, Rot = falsch oder nicht gesetzt';
-  const info = on ? ctx.errorMap.getCounter() : 'Grün = richtig, Rot = falsch oder leer';
+  panel.querySelector('[data-errormap]').setAttribute('aria-checked', String(on));
+  const dot = (color) => `<i class="bmst-dot" style="background:${color}"></i>`;
+  const c = on ? ctx.errorMap.getCounter() : null;
+  const n = (v) => v.toLocaleString('de-DE');
+  const info = c
+    ? `${dot('#22c55e')}${n(c['right'])} richtig ${dot('#ef4444')}${n(c['wrong'])} falsch · ${n(c['empty'])} leer`
+    : `${dot('#22c55e')}richtig ${dot('#ef4444')}falsch oder leer`;
   const out = panel.querySelector('[data-errormap-info]');
-  if (out.textContent !== info) out.textContent = info;
+  if (out.getAttribute('data-shown') !== info) { out.innerHTML = info; out.setAttribute('data-shown', info); }
+  out.title = c ? `Gezählt in ${c['tiles']} gezeichneten Tiles` : '';
 }
 
 function updateBadge() {
@@ -341,7 +355,7 @@ function updateBadge() {
   const c = pixelTracker.counters;
   const problems = c['damaged'] + c['wrong'] + c['erased'];
   const badge = document.getElementById('bmst-badge');
-  if (badge) badge.textContent = problems ? `(${problems})` : '';
+  if (badge) badge.textContent = problems ? (problems > 999 ? '999+' : problems) : '';
   const launcher = document.getElementById('bm-button-steve-tools');
   if (launcher) {
     launcher.style.boxShadow = problems ? '0 0 0 3px #ef4444' : '';
@@ -377,21 +391,13 @@ function renderFinder(body) {
   const top = document.createElement('div');
   top.className = 'bmst-row';
   top.innerHTML = `
-    <span>Farben mit weniger als</span>
-    <input type="number" min="1" max="100000" value="${limit}" class="bmst-input" style="width:70px">
-    <span>Pixeln left</span>
-    <button class="bmst-btn" data-act="refresh">↻</button>
+    <label class="bmst-grow">Farben mit weniger als <input type="number" min="1" max="100000" value="${limit}" class="bmst-input" style="width:64px;text-align:center"> offenen Pixeln</label>
+    <button class="bmst-icon" data-act="refresh" title="Template neu scannen">${ICON_REFRESH}</button>
   `;
   const input = top.querySelector('input');
   input.onchange = () => { localStorage.setItem(FINDER_LIMIT_KEY, String(Math.max(1, parseInt(input.value, 10) || 10))); render(); };
-  top.querySelector('[data-act=refresh]').title = 'Template neu scannen';
   top.querySelector('[data-act=refresh]').onclick = () => scanTemplates();
   body.appendChild(top);
-
-  const hint = document.createElement('div');
-  hint.className = 'bmst-hint';
-  hint.textContent = 'Scannt alle Tiles deiner aktiven Templates direkt bei wplace (auch Bereiche, die du nicht angeschaut hast). Left = fehlend + falsch. ↻ = neu scannen.';
-  body.appendChild(hint);
 
   // Start a scan automatically the first time (or if the last one is older than 2 minutes)
   if (!scanState.running && !scanState.error && (!scanState.result || Date.now() - scanState.time > 120000)) {
@@ -400,14 +406,14 @@ function renderFinder(body) {
   if (scanState.running) {
     const st = document.createElement('div');
     st.className = 'bmst-empty';
-    st.textContent = `⏳ Scanne Tiles… ${scanState.done}/${scanState.total || '?'}`;
+    st.innerHTML = `Deine Templates werden geprüft … ${scanState.done}/${scanState.total || '?'} Tiles<div class="bmst-progress"><i style="width:${scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0}%"></i></div>`;
     body.appendChild(st);
     return;
   }
   if (scanState.error) {
     const st = document.createElement('div');
     st.className = 'bmst-empty';
-    st.textContent = `⚠️ Scan fehlgeschlagen: ${scanState.error} – ↻ zum erneut Versuchen`;
+    st.textContent = `Scan fehlgeschlagen: ${scanState.error}. Mit dem Pfeil oben rechts versuchst du es erneut.`;
     body.appendChild(st);
     return;
   }
@@ -421,9 +427,10 @@ function renderFinder(body) {
   // Diagnostics: how much data do we have?
   const tileCount = scanState.result ? scanState.total : (ctx.templateManager?.tileProgress?.size || 0);
   const diag = document.createElement('div');
-  diag.className = 'bmst-muted';
-  const when = scanState.time ? ` · Scan ${new Date(scanState.time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : '';
-  diag.textContent = `Gescannte Tiles: ${tileCount} · Farben im Template: ${all.length} · davon noch offen: ${all.filter(c => c.left > 0).length}${when}`;
+  diag.className = 'bmst-hint';
+  const when = scanState.time ? ` · Stand ${new Date(scanState.time).toLocaleTimeString('de-DE', { 'hour': '2-digit', 'minute': '2-digit' })} Uhr` : '';
+  diag.textContent = `${all.filter(c => c.left > 0).length} von ${all.length} Farben noch offen · ${tileCount} ${tileCount === 1 ? 'Tile' : 'Tiles'} geprüft${when}`;
+  diag.title = 'Geprüft werden alle Tiles deiner aktiven Templates direkt bei wplace, auch Bereiche, die du nicht angeschaut hast. Offen = fehlend + falsch.';
   body.appendChild(diag);
 
   if (colors.length === 0) {
@@ -431,7 +438,7 @@ function renderFinder(body) {
     empty.className = 'bmst-empty';
     empty.textContent = tileCount === 0
       ? 'Noch keine Tiles analysiert – Template laden und einmal über die Karte scrollen.'
-      : `Keine Farbe mit 1–${limit - 1} Pixel left gefunden 🎉`;
+      : `Keine Farbe mit weniger als ${limit} offenen Pixeln 🎉`;
     body.appendChild(empty);
     return;
   }
@@ -440,13 +447,12 @@ function renderFinder(body) {
     const card = document.createElement('div');
     card.className = 'bmst-card';
     const [r, g, b] = c.colorKey.split(',').map(Number);
+    const parts = [c.missing ? `${c.missing} ${c.missing === 1 ? 'fehlt' : 'fehlen'}` : '', c.wrong ? `${c.wrong} falsch` : ''].filter(Boolean);
     card.innerHTML = `
       <div class="bmst-row">
-        <span class="bmst-swatch" style="background: rgb(${r},${g},${b})"></span>
-        <b style="flex:1">${escapeHTML(c.name)}</b>
-        <span class="bmst-pill">${c.left} left</span>
-        <span class="bmst-muted">${c.missing} fehlen · ${c.wrong} falsch</span>
-        <button class="bmst-btn primary" data-act="next" title="Zum nächsten Pixel dieser Farbe springen">▶ Nächster</button>
+        <span class="bmst-swatch big" style="background: rgb(${r},${g},${b})"></span>
+        <div class="bmst-grow"><b>${escapeHTML(c.name)}</b><div class="bmst-hint">${parts.join(' · ')}</div></div>
+        <button class="bmst-btn primary" data-act="next" title="Zum nächsten Pixel dieser Farbe springen">Nächster</button>
       </div>
       <div class="bmst-pixels"></div>
     `;
@@ -454,14 +460,14 @@ function renderFinder(body) {
     c.pixels.forEach((p, i) => {
       const btn = document.createElement('button');
       btn.className = 'bmst-chip ' + (p.kind === 'wrong' ? 'wrong' : '');
-      btn.textContent = `${p.kind === 'wrong' ? '✗' : '○'} ${p.tileX},${p.tileY} · ${p.px},${p.py}`;
-      btn.title = p.kind === 'wrong' ? 'Falsche Farbe - hinspringen' : 'Fehlt - hinspringen';
+      btn.textContent = `${p.tileX},${p.tileY} · ${p.px},${p.py}`;
+      btn.title = p.kind === 'wrong' ? 'Falsche Farbe: hinspringen' : 'Fehlt: hinspringen';
       btn.onclick = () => { finderCursor.set(c.colorKey, i + 1); jumpTo(p.tileX, p.tileY, p.px, p.py, `${c.name} (${i + 1}/${c.pixels.length})`); };
       list.appendChild(btn);
     });
     if (c.truncated) {
       const more = document.createElement('span');
-      more.className = 'bmst-muted';
+      more.className = 'bmst-hint';
       more.textContent = ' …weitere Pixel nicht gespeichert';
       list.appendChild(more);
     }
@@ -480,40 +486,42 @@ function renderFinder(body) {
 
 // Quoted keys: looked up with dynamic strings (TYPE_INFO[ev.type]); the build mangles unquoted keys
 const TYPE_INFO = {
-  'damaged': { icon: '💥', label: 'Zerstört (war richtig, jetzt falsch)' },
-  'wrong':   { icon: '❌', label: 'Falsch gesetzt (war leer)' },
-  'erased':  { icon: '🧽', label: 'Gelöscht (war richtig, jetzt leer)' },
-  'fixed':   { icon: '✅', label: 'Richtig gesetzt' }
+  'damaged': { name: 'Zerstört', color: '#f87171', label: 'Zerstört (war richtig, jetzt falsch)' },
+  'wrong':   { name: 'Falsch', color: '#fbbf24', label: 'Falsch gesetzt (war leer)' },
+  'erased':  { name: 'Gelöscht', color: '#a78bfa', label: 'Gelöscht (war richtig, jetzt leer)' },
+  'fixed':   { name: 'Richtig', color: '#4ade80', label: 'Richtig gesetzt' }
 };
-const typeInfo = (t) => TYPE_INFO[t] || { icon: '•', label: String(t) };
+const typeInfo = (t) => TYPE_INFO[t] || { name: String(t), color: '#94a3b8', label: String(t) };
 let changesCursor = 0;
 
 function renderChanges(body) {
   const c = pixelTracker.counters;
   const head = document.createElement('div');
+  head.className = 'bmst-stack';
+  const stat = (type) => `<div class="bmst-stat" title="${typeInfo(type).label}"><b style="color:${typeInfo(type).color}">${c[type]}</b><span>${typeInfo(type).name}</span></div>`;
+  const totals = [`${c['mine']} von mir`, `${c['others']} von anderen`];
+  if (c['offline']) totals.push(`${c['offline']} bei geschlossener Seite`);
+  if (pixelTracker.resolvedCount) totals.push(`${pixelTracker.resolvedCount} inzwischen korrigiert`);
   head.innerHTML = `
-    <div class="bmst-stats">
-      <span title="${typeInfo('damaged').label}">💥 ${c['damaged']}</span>
-      <span title="${typeInfo('wrong').label}">❌ ${c['wrong']}</span>
-      <span title="${typeInfo('erased').label}">🧽 ${c['erased']}</span>
-      <span title="${typeInfo('fixed').label} (diese Sitzung)">✅ ${c['fixed']}</span>
-      <span title="Von mir">🙋 ${c['mine']}</span>
-      <span title="Von anderen">👥 ${c['others']}</span>
-      ${c['offline'] ? `<span title="Passiert, während die Seite zu war">🌙 ${c['offline']}</span>` : ''}
-    </div>
+    <div class="bmst-stats">${['damaged', 'wrong', 'erased', 'fixed'].map(stat).join('')}</div>
+    <div class="bmst-hint">${totals.join(' · ')}${scanState.running ? ` · Prüfe Tiles ${scanState.done}/${scanState.total} …` : ''}</div>
     <div class="bmst-row">
-      <select class="bmst-input">
-        <option value="problems">Nur Probleme (💥❌🧽)</option>
+      <select class="bmst-input bmst-grow">
+        <option value="problems">Nur Probleme</option>
         <option value="mine">Meine Fehler</option>
         <option value="others">Andere Spieler (alles)</option>
         <option value="all">Alles</option>
       </select>
-      <button class="bmst-btn" data-act="lookup" title="Für bis zu 25 Pixel nachschlagen, wer sie gesetzt hat">👤 Namen laden</button>
-      <button class="bmst-btn" data-act="clear" title="Liste leeren (Pixel verschwinden sonst automatisch, sobald sie wieder richtig sind)">🗑 Leeren</button>
-      <button class="bmst-btn primary" data-act="next" title="Der Reihe nach zu den geänderten Pixeln springen">▶ Nächster</button>
+      <button class="bmst-btn primary" data-act="next" title="Der Reihe nach zu den geänderten Pixeln springen">Nächster</button>
     </div>
-    <div class="bmst-hint">Problem-Pixel bleiben gespeichert (auch nach Neuladen), bis sie wieder die richtige Farbe haben. Beim Öffnen der Seite werden alle Tiles deiner Templates mit dem zuletzt gesehenen Stand verglichen – 🌙 = passiert, während die Seite zu war (Zeitraum statt genauer Zeit).${pixelTracker.resolvedCount ? ` · ${pixelTracker.resolvedCount} inzwischen korrigiert` : ''}${scanState.running ? ` · Prüfe Tiles ${scanState.done}/${scanState.total}…` : ''}</div>
+    <div class="bmst-row">
+      <button class="bmst-btn bmst-grow" data-act="lookup" title="Für bis zu 25 Pixel nachschlagen, wer sie gesetzt hat">Namen laden</button>
+      <button class="bmst-btn bmst-grow" data-act="clear" title="Pixel verschwinden sonst automatisch, sobald sie wieder richtig sind">Liste leeren</button>
+    </div>
+    <details class="bmst-hint"${changesHelpOpen ? ' open' : ''}><summary>So funktioniert die Liste</summary>Problem-Pixel bleiben gespeichert, auch nach dem Neuladen, bis sie wieder die richtige Farbe haben. Beim Öffnen der Seite werden alle Tiles deiner Templates mit dem zuletzt gesehenen Stand verglichen. Ist etwas bei geschlossener Seite passiert, ist nur der Zeitraum bekannt. „Richtig“ zählt nur diese Sitzung.</details>
   `;
+  // On click, not on "toggle": that event comes later, and a re-render in between would close the help again
+  head.querySelector('summary').onclick = (e) => { changesHelpOpen = !e.currentTarget.parentElement.open; };
   const sel = head.querySelector('select');
   sel.value = changesFilter;
   sel.onchange = () => { changesFilter = sel.value; render(); };
@@ -531,7 +539,7 @@ function renderChanges(body) {
     const todo = filteredEvents().filter(ev => ev.by === 'other' && !ev.painter).slice(0, 25);
     btn.disabled = true;
     for (let i = 0; i < todo.length; i++) {
-      btn.textContent = `👤 ${i + 1}/${todo.length}…`;
+      btn.textContent = `Lade ${i + 1}/${todo.length} …`;
       try { await pixelTracker.lookup(todo[i]); } catch (err) { todo[i].painter = { name: `Fehler: ${err.message}` }; }
       await new Promise(r => setTimeout(r, 400)); // be nice to the API
     }
@@ -560,32 +568,37 @@ function renderChanges(body) {
   summary.textContent = `${events.length} Pixel · ` + [...byName.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, k]) => `${n}: ${k}`).join(' · ');
   body.appendChild(summary);
 
+  const listBox = document.createElement('div');
+  listBox.className = 'bmst-group';
+  body.appendChild(listBox);
   for (const ev of events.slice(0, 300)) {
     const row = document.createElement('div');
-    row.className = 'bmst-event';
+    row.className = 'bmst-setting';
     const info = typeInfo(ev.type);
     const exp = ev.expected;
     const act = ev.actual;
     const who = ev.by === 'me'
-      ? '<b style="color:#fbbf24">Ich</b>'
-      : (ev.painter ? `<b>${escapeHTML(ev.painter.name)}</b>${ev.painter.allianceName ? ` <span class="bmst-muted">[${escapeHTML(ev.painter.allianceName)}]</span>` : ''}` : '<span class="bmst-muted">anderer Spieler</span>');
+      ? '<b>Ich</b>'
+      : (ev.painter ? `<b>${escapeHTML(ev.painter.name)}</b>${ev.painter.allianceName ? ` <span class="bmst-dim">[${escapeHTML(ev.painter.allianceName)}]</span>` : ''}` : '<span class="bmst-dim">anderer Spieler</span>');
     const time = ev.painter?.time ? formatGermanDateTime(ev.painter.time)
-      : (ev.offline && ev.since) ? `🌙 zwischen ${formatGermanDateTime(ev.since)} und ${formatGermanDateTime(ev.time)}`
+      : (ev.offline && ev.since) ? `zwischen ${formatGermanDateTime(ev.since)} und ${formatGermanDateTime(ev.time)}`
       : `${ev.timeIsExact ? '' : '≈ '}${formatGermanDateTime(ev.time)}`;
     row.innerHTML = `
-      <span title="${info.label}">${info.icon}</span>
-      <span class="bmst-swatch" title="Soll: ${escapeHTML(ev.expectedName)}" style="background: rgb(${exp[0]},${exp[1]},${exp[2]})"></span>
-      <span>→</span>
-      <span class="bmst-swatch" title="Ist: ${escapeHTML(ev.actualName)}" style="background: ${act ? `rgb(${act[0]},${act[1]},${act[2]})` : 'repeating-conic-gradient(#999 0 25%, #fff 0 50%) 50% / 6px 6px'}"></span>
-      <div style="flex:1; min-width:0; line-height:1.25">
-        <div>${who} · <span class="bmst-muted">${time}</span></div>
-        <div class="bmst-muted">Tile ${ev.tileX},${ev.tileY} · Px ${ev.px},${ev.py}</div>
+      <div class="bmst-change">
+        <span class="bmst-swatch" title="Soll: ${escapeHTML(ev.expectedName)}" style="background: rgb(${exp[0]},${exp[1]},${exp[2]})"></span>
+        <span class="bmst-dim">→</span>
+        <span class="bmst-swatch" title="Ist: ${escapeHTML(ev.actualName)}" style="background: ${act ? `rgb(${act[0]},${act[1]},${act[2]})` : 'repeating-conic-gradient(#999 0 25%, #fff 0 50%) 50% / 6px 6px'}"></span>
+      </div>
+      <div>
+        <div><span title="${info.label}" style="color:${info.color};font-weight:600">${info.name}</span> · ${who}</div>
+        <div class="bmst-hint">${time}</div>
+        <div class="bmst-hint">Tile ${ev.tileX},${ev.tileY} · Pixel ${ev.px},${ev.py}</div>
       </div>
     `;
     if (ev.by === 'other' && !ev.painter) {
       const who = document.createElement('button');
-      who.className = 'bmst-btn';
-      who.textContent = '👤';
+      who.className = 'bmst-icon';
+      who.innerHTML = ICON_USER;
       who.title = 'Nachschlagen, wer das war';
       who.onclick = async () => {
         who.disabled = true; who.textContent = '…';
@@ -595,12 +608,12 @@ function renderChanges(body) {
       row.appendChild(who);
     }
     const go = document.createElement('button');
-    go.className = 'bmst-btn primary';
-    go.textContent = '📍';
+    go.className = 'bmst-icon accent';
+    go.innerHTML = ICON_PIN;
     go.title = 'Hinspringen';
     go.onclick = () => jumpTo(ev.tileX, ev.tileY, ev.px, ev.py, info.label);
     row.appendChild(go);
-    body.appendChild(row);
+    listBox.appendChild(row);
   }
 }
 
@@ -620,55 +633,55 @@ function renderDisplay(body) {
   const tm = ctx.templateManager;
   const op = Math.round((tm.getWrongPixelOpacity() || 0) * 100);
   const box = document.createElement('div');
+  box.className = 'bmst-stack';
   box.innerHTML = `
-    <div class="bmst-card">
-      <b>Version</b>
-      <div class="bmst-row"><span>Installiert: <b>v${getInstalledVersion()}</b></span><button class="bmst-btn" data-upd-check>Nach Updates suchen</button></div>
-      <div class="bmst-hint" data-upd-out>Neue Versionen werden automatisch gesucht (beim Start und alle 30 Min.). Gibt es eine, erscheint unten im Panel ein Hinweis und am Logo ein blauer Punkt.</div>
-    </div>
-    <div class="bmst-card">
-      <b>Panel-Größe</b>
-      <div class="bmst-hint">Größe des Steve-Marble-Panels. Einzelne Abschnitte klappst du direkt im Panel über ▾ / ▸ ein und aus.</div>
-      <div class="bmst-row">
-        <input type="range" data-scale min="${PANEL_SCALE_MIN}" max="${PANEL_SCALE_MAX}" step="5" value="${getPanelScale()}" style="flex:1">
-        <span class="bmst-pill" data-scale-val>${getPanelScale()}%</span>
-        <button class="bmst-btn" data-scale-reset>100%</button>
+    <div class="bmst-caption">Karte</div>
+    <div class="bmst-group">
+      <div class="bmst-setting">
+        <div><b>Template-Anzeige pausieren</b><div class="bmst-hint">Spart Leistung, wenn die Karte ruckelt. Neu gesetzte Pixel siehst du erst danach.</div></div>
+        ${switchHTML('data-pause', isTileRefreshPaused(), 'Template-Anzeige pausieren')}
+      </div>
+      <div class="bmst-setting">
+        <div><b>Pipette bevorzugt Template-Farbe</b><div class="bmst-hint">Sonst nimmt sie die Farbe auf der Leinwand.</div></div>
+        ${switchHTML('data-picker', tm.getPickerPreferTemplate(), 'Pipette bevorzugt Template-Farbe')}
+      </div>
+      <div class="bmst-setting stacked">
+        <div><b>Falsche Pixel im Template</b><div class="bmst-hint">Sichtbarkeit von Pixeln mit falscher Farbe.</div></div>
+        <div class="bmst-row">
+          <input type="range" data-op-range min="0" max="100" step="5" value="${op}" aria-label="Sichtbarkeit falscher Pixel">
+          <span class="bmst-value" data-val>${op}%</span>
+        </div>
+        <div class="bmst-segments">
+          <button data-op="100">Normal</button><button data-op="30">Abdunkeln</button><button data-op="0">Ausblenden</button>
+        </div>
       </div>
     </div>
-    <div class="bmst-card">
-      <b>Template-Anzeige pausieren</b>
-      <div class="bmst-hint">Friert die Templates auf der Karte ein. Das spart Leistung, wenn die Karte ruckelt. Neu gesetzte Pixel siehst du erst nach dem Fortsetzen.</div>
-      <div class="bmst-row"><button class="bmst-btn${isTileRefreshPaused() ? ' primary' : ''}" data-pause>${isTileRefreshPaused() ? '▶️ Fortsetzen' : '⏸️ Pausieren'}</button><span>${isTileRefreshPaused() ? 'Pausiert' : 'Läuft'}</span></div>
-    </div>
-    <div class="bmst-card">
-      <b>Falsch platzierte Pixel im Template</b>
-      <div class="bmst-hint">Pixel anderer Artworks / falscher Farbe innerhalb deines Templates abdunkeln oder ganz ausblenden.</div>
-      <div class="bmst-row">
-        <input type="range" data-op-range min="0" max="100" step="5" value="${op}" style="flex:1">
-        <span class="bmst-pill" data-val>${op}%</span>
+    <div class="bmst-caption">Panel</div>
+    <div class="bmst-group">
+      <div class="bmst-setting">
+        <div><b>Fertige Farben ausblenden</b><div class="bmst-hint">Farben mit 0 Left im Color Filter.</div></div>
+        ${switchHTML('data-hide-done', getHideDoneColors(), 'Fertige Farben ausblenden')}
       </div>
-      <div class="bmst-row">
-        <button class="bmst-btn" data-op="100">Normal</button>
-        <button class="bmst-btn" data-op="30">Abdunkeln</button>
-        <button class="bmst-btn" data-op="0">Ausblenden</button>
+      <div class="bmst-setting stacked">
+        <b>Panel-Größe</b>
+        <div class="bmst-row">
+          <input type="range" data-scale min="${PANEL_SCALE_MIN}" max="${PANEL_SCALE_MAX}" step="5" value="${getPanelScale()}" aria-label="Panel-Größe">
+          <span class="bmst-value" data-scale-val>${getPanelScale()}%</span>
+          <button class="bmst-btn" data-scale-reset>Zurücksetzen</button>
+        </div>
       </div>
     </div>
-    <div class="bmst-card">
-      <b>Color Filter</b>
-      <div class="bmst-row" data-hide-done></div>
-    </div>
-    <div class="bmst-card">
-      <b>🔬 Pixel-Diagnose</b>
-      <div class="bmst-hint">Klick auf der Karte auf einen Pixel, der anders aussieht als erwartet, dann hier auf „Analysieren“. Den Text kannst du kopieren und schicken.</div>
-      <div class="bmst-row"><button class="bmst-btn primary" data-diag>Analysieren</button><button class="bmst-btn" data-diag-copy>📋 Kopieren</button></div>
-      <textarea data-diag-out readonly style="width:100%;height:150px;font:11px monospace;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;display:none"></textarea>
-    </div>
-    <div class="bmst-card">
-      <b>Farbwähler (Pipette)</b>
-      <label class="bmst-row" style="cursor:pointer">
-        <input type="checkbox" data-picker ${tm.getPickerPreferTemplate() ? 'checked' : ''}>
-        <span>Template-Farbe bevorzugen (sonst Farbe auf der Leinwand)</span>
-      </label>
+    <div class="bmst-caption">Hilfe</div>
+    <div class="bmst-group">
+      <div class="bmst-setting">
+        <div><b>Version ${getInstalledVersion()}</b><div class="bmst-hint" data-upd-out>Updates werden automatisch gesucht.</div></div>
+        <button class="bmst-btn" data-upd-check>Nach Updates suchen</button>
+      </div>
+      <div class="bmst-setting stacked">
+        <div><b>Pixel-Diagnose</b><div class="bmst-hint">Klick auf der Karte auf einen Pixel, der falsch aussieht, und dann auf „Analysieren“.</div></div>
+        <div class="bmst-row"><button class="bmst-btn bmst-grow" data-diag>Analysieren</button><button class="bmst-btn bmst-grow" data-diag-copy>Text kopieren</button></div>
+        <textarea class="bmst-input" data-diag-out readonly style="width:100%;height:150px;font:11px monospace;display:none"></textarea>
+      </div>
     </div>
   `;
   box.querySelector('[data-pause]').onclick = () => toggleTemplatePause();
@@ -704,19 +717,28 @@ function renderDisplay(body) {
   scaleRange.oninput = () => { scaleVal.textContent = `${setPanelScale(scaleRange.value)}%`; };
   box.querySelector('[data-scale-reset]').onclick = () => { scaleRange.value = setPanelScale(100); scaleVal.textContent = '100%'; };
   const pickerBox = box.querySelector('[data-picker]');
-  pickerBox.onchange = () => tm.setPickerPreferTemplate(pickerBox.checked);
+  pickerBox.onclick = () => {
+    const on = !tm.getPickerPreferTemplate();
+    tm.setPickerPreferTemplate(on);
+    pickerBox.setAttribute('aria-checked', String(on));
+  };
   const range = box.querySelector('[data-op-range]');
   const val = box.querySelector('[data-val]');
+  const show = (v) => {
+    val.textContent = `${v}%`;
+    box.querySelectorAll('[data-op]').forEach(b => b.classList.toggle('active', Number(b.getAttribute('data-op')) === Number(v)));
+  };
+  show(op);
   const apply = (v) => {
     tm.setWrongPixelOpacity(v);
-    val.textContent = `${v}%`;
+    show(v);
     range.value = v;
     reloadMapTiles();
   };
-  range.oninput = () => { val.textContent = `${range.value}%`; };
+  range.oninput = () => show(range.value);
   range.onchange = () => apply(Number(range.value));
   box.querySelectorAll('[data-op]').forEach(b => { b.onclick = () => apply(Number(b.getAttribute('data-op'))); });
-  box.querySelector('[data-hide-done]').appendChild(createHideDoneButton(false));
+  box.querySelector('[data-hide-done]').onclick = () => setHideDoneColors(!getHideDoneColors());
   body.appendChild(box);
 }
 
@@ -776,39 +798,82 @@ function injectStyles() {
     .bm-hide-done .bmcf-compact-item[data-remaining="0"] { display: none !important; }
 
     #bm-steve-tools {
-      position: fixed; top: 70px; right: 16px; width: 420px; max-width: calc(100vw - 24px); max-height: 75vh;
-      z-index: 10001; display: flex; flex-direction: column; background: #1e293b; color: #f1f5f9;
-      border: 1px solid #334155; border-radius: 14px; box-shadow: 0 20px 40px rgba(0,0,0,.55);
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px;
+      position: fixed; top: 70px; right: 16px; width: 380px; max-width: calc(100vw - 24px); max-height: 75vh; overflow: hidden;
+      z-index: 10001; display: flex; flex-direction: column; background: linear-gradient(135deg, #0f172a, #1e293b); color: #f1f5f9;
+      border: 1px solid #334155; border-radius: 16px; box-shadow: 0 25px 50px -12px rgba(0,0,0,.7);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; line-height: 1.4;
     }
-    #bm-steve-tools .bmst-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid #334155; cursor:move; user-select:none; }
-    #bm-steve-tools .bmst-tabs { display:flex; gap:4px; flex:1; flex-wrap:wrap; }
-    #bm-steve-tools .bmst-tabs button { background:#334155; color:#cbd5e1; border:none; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; }
-    #bm-steve-tools .bmst-tabs button.active { background:#2563eb; color:white; }
-    #bm-steve-tools .bmst-close { background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; }
-    #bm-steve-tools .bmst-errormap { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #334155; }
-    #bm-steve-tools .bmst-errormap .bmst-btn { flex-shrink:0; }
-    #bm-steve-tools .bmst-errormap .bmst-btn.on { background:linear-gradient(135deg, #059669 0%, #059669 50%, #dc2626 50%, #dc2626 100%); color:white; font-weight:700; }
-    #bm-steve-tools .bmst-body { overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
-    #bm-steve-tools .bmst-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-    #bm-steve-tools .bmst-card { background:#273449; border:1px solid #3b4a63; border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
-    #bm-steve-tools .bmst-input { background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:3px 6px; }
-    #bm-steve-tools .bmst-btn { background:#334155; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:3px 8px; cursor:pointer; font-size:12px; }
-    #bm-steve-tools .bmst-btn.primary { background:linear-gradient(135deg,#3b82f6,#2563eb); border-color:#2563eb; }
-    #bm-steve-tools .bmst-btn:disabled { opacity:.6; cursor:wait; }
-    #bm-steve-tools .bmst-swatch { width:16px; height:16px; border-radius:3px; border:1px solid rgba(255,255,255,.35); flex-shrink:0; display:inline-block; }
-    #bm-steve-tools .bmst-pill { background:#f59e0b; color:#111827; border-radius:999px; padding:1px 7px; font-weight:700; font-size:11px; }
     #bm-button-steve-tools { position:relative; }
     .bmst-paused { position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%; background:#f59e0b; color:#111827; font-size:11px; line-height:20px; text-align:center; }
-    #bm-steve-tools .bmst-muted { color:#94a3b8; font-size:11px; }
-    #bm-steve-tools .bmst-hint { color:#94a3b8; font-size:11px; line-height:1.35; }
-    #bm-steve-tools .bmst-empty { color:#94a3b8; text-align:center; padding:18px; }
-    #bm-steve-tools .bmst-pixels { display:flex; flex-wrap:wrap; gap:4px; }
-    #bm-steve-tools .bmst-chip { background:#0f172a; color:#cbd5e1; border:1px solid #475569; border-radius:999px; padding:1px 7px; font-size:11px; cursor:pointer; }
-    #bm-steve-tools .bmst-chip.wrong { border-color:#ef4444; color:#fecaca; }
-    #bm-steve-tools .bmst-chip:hover { background:#2563eb; color:white; }
-    #bm-steve-tools .bmst-stats { display:flex; gap:10px; flex-wrap:wrap; font-weight:700; margin-bottom:6px; }
-    #bm-steve-tools .bmst-event { display:flex; align-items:center; gap:6px; background:#273449; border:1px solid #3b4a63; border-radius:8px; padding:5px 8px; }
+
+    /* frame */
+    #bm-steve-tools * { box-sizing:border-box; }
+    #bm-steve-tools b { font-weight:600; }
+    #bm-steve-tools button { cursor:pointer; font-family:inherit; }
+    #bm-steve-tools :is(button, input, select, summary):focus-visible { outline:2px solid #60a5fa; outline-offset:1px; }
+    #bm-steve-tools .bmst-head { display:flex; align-items:center; justify-content:space-between; padding:12px 12px 8px 16px; cursor:move; user-select:none; touch-action:none; }
+    #bm-steve-tools .bmst-head b { font-size:16px; font-weight:700; }
+    #bm-steve-tools :is(.bmst-tabs, .bmst-segments) { display:flex; gap:2px; padding:3px; background:#0b1222; border-radius:10px; }
+    #bm-steve-tools .bmst-tabs { flex:none; margin:0 16px 12px; }
+    #bm-steve-tools :is(.bmst-tabs, .bmst-segments) button { flex:1 1 auto; display:flex; align-items:center; justify-content:center; gap:6px; padding:6px 8px; border:none; border-radius:8px; background:none; color:#94a3b8; font-size:13px; white-space:nowrap; transition:background-color .15s, color .15s; }
+    #bm-steve-tools :is(.bmst-tabs, .bmst-segments) button:hover { color:#f1f5f9; }
+    #bm-steve-tools :is(.bmst-tabs, .bmst-segments) button.active { background:#334155; color:#fff; font-weight:600; }
+    #bmst-badge { min-width:18px; padding:0 5px; border-radius:9px; background:#dc2626; color:#fff; font-size:11px; font-weight:600; line-height:18px; text-align:center; }
+    #bmst-badge:empty { display:none; }
+    #bm-steve-tools .bmst-errormap.bmst-setting { flex:none; border-block:1px solid #334155; padding-inline:16px; }
+    #bm-steve-tools .bmst-body { overflow-y:auto; padding:12px 16px 16px; display:flex; flex-direction:column; gap:10px; scrollbar-width:thin; scrollbar-color:#475569 transparent; }
+
+    /* layout */
+    #bm-steve-tools .bmst-stack { display:flex; flex-direction:column; gap:10px; }
+    #bm-steve-tools .bmst-row { display:flex; align-items:center; gap:8px; }
+    #bm-steve-tools .bmst-grow { flex:1 1 0; min-width:0; }
+    #bm-steve-tools .bmst-caption { margin:4px 0 -4px; color:#94a3b8; font-size:12px; font-weight:600; }
+    #bm-steve-tools :is(.bmst-group, .bmst-card) { background:rgba(51,65,85,.35); border:1px solid #334155; border-radius:12px; }
+    #bm-steve-tools .bmst-card { padding:10px 12px; display:flex; flex-direction:column; gap:10px; }
+    #bm-steve-tools .bmst-setting { display:flex; align-items:center; gap:12px; padding:10px 12px; }
+    #bm-steve-tools .bmst-setting > div:not([class]) { flex:1 1 0; min-width:0; }
+    #bm-steve-tools .bmst-setting.stacked { flex-direction:column; align-items:stretch; gap:8px; }
+    #bm-steve-tools .bmst-setting.stacked > div:not([class]) { flex:none; }
+    #bm-steve-tools .bmst-setting + .bmst-setting { border-top:1px solid #334155; }
+
+    /* texts */
+    #bm-steve-tools .bmst-hint { color:#94a3b8; font-size:12px; }
+    #bm-steve-tools .bmst-dim { color:#94a3b8; }
+    #bm-steve-tools .bmst-empty { color:#94a3b8; text-align:center; padding:24px 12px; }
+    #bm-steve-tools .bmst-value { min-width:38px; text-align:right; font-variant-numeric:tabular-nums; }
+    #bm-steve-tools summary { cursor:pointer; }
+    #bm-steve-tools .bmst-dot { display:inline-block; width:8px; height:8px; margin-right:5px; border-radius:50%; }
+    #bm-steve-tools .bmst-dot:not(:first-child) { margin-left:8px; }
+
+    /* controls */
+    #bm-steve-tools .bmst-btn { min-height:32px; padding:4px 12px; border:1px solid #475569; border-radius:8px; background:#334155; color:#f1f5f9; font-size:12px; white-space:nowrap; transition:filter .15s; }
+    #bm-steve-tools .bmst-btn.primary { background:#2190ED; border-color:#2190ED; color:#fff; font-weight:600; }
+    #bm-steve-tools .bmst-btn:hover { filter:brightness(1.15); }
+    #bm-steve-tools .bmst-btn:disabled { opacity:.6; cursor:wait; }
+    #bm-steve-tools .bmst-icon { flex:none; display:flex; align-items:center; justify-content:center; width:32px; height:32px; padding:0; border:none; border-radius:8px; background:none; color:#94a3b8; transition:background-color .15s, color .15s; }
+    #bm-steve-tools .bmst-icon:hover { background:#334155; color:#fff; }
+    #bm-steve-tools .bmst-icon.accent { color:#60a5fa; }
+    #bm-steve-tools .bmst-input { min-height:32px; padding:4px 8px; border:1px solid #475569; border-radius:8px; background:#0f172a; color:#f1f5f9; font-size:13px; }
+    #bm-steve-tools input[type=range] { flex:1 1 0; min-width:0; accent-color:#2190ED; }
+    #bm-steve-tools .bmst-switch { flex:none; position:relative; width:40px; height:24px; padding:0; border:none; border-radius:12px; background:#475569; transition:background-color .2s; }
+    #bm-steve-tools .bmst-switch::after { content:''; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .2s; }
+    #bm-steve-tools .bmst-switch[aria-checked="true"] { background:#2190ED; }
+    #bm-steve-tools .bmst-switch[aria-checked="true"]::after { transform:translateX(16px); }
+    #bm-steve-tools .bmst-progress { height:4px; margin-top:12px; border-radius:2px; background:#334155; overflow:hidden; }
+    #bm-steve-tools .bmst-progress i { display:block; height:100%; background:#2190ED; }
+
+    /* lists */
+    #bm-steve-tools .bmst-swatch { flex:none; display:inline-block; width:16px; height:16px; border:1px solid rgba(255,255,255,.3); border-radius:4px; }
+    #bm-steve-tools .bmst-swatch.big { width:28px; height:28px; border-radius:8px; }
+    #bm-steve-tools .bmst-pixels { display:flex; flex-wrap:wrap; gap:6px; }
+    #bm-steve-tools .bmst-chip { padding:3px 8px; border:1px solid #475569; border-radius:6px; background:none; color:#cbd5e1; font-size:12px; font-variant-numeric:tabular-nums; }
+    #bm-steve-tools .bmst-chip.wrong { border-color:#b91c1c; color:#fca5a5; }
+    #bm-steve-tools .bmst-chip:hover { background:#2190ED; border-color:#2190ED; color:#fff; }
+    #bm-steve-tools .bmst-stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+    #bm-steve-tools .bmst-stat { display:flex; flex-direction:column; align-items:center; padding:8px 4px; border:1px solid #334155; border-radius:12px; background:rgba(51,65,85,.35); }
+    #bm-steve-tools .bmst-stat b { font-size:18px; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
+    #bm-steve-tools .bmst-stat span { color:#94a3b8; font-size:12px; }
+    #bm-steve-tools .bmst-change { display:flex; align-items:center; gap:4px; }
   `;
   document.head.appendChild(s);
 }

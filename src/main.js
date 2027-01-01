@@ -4755,7 +4755,7 @@ function buildColorFilterOverlay() {
 
     filterContainer.appendChild(filterLabel);
     filterContainer.appendChild(filterSelect);
-    filterContainer.appendChild(createHideDoneButton(true)); // Feature: hide colors with 0 left
+    filterContainer.appendChild(createHideDoneButton()); // Feature: hide colors with 0 left
 
     // Enhanced mode info section
     const enhancedSection = document.createElement('div');
@@ -6529,7 +6529,7 @@ function buildColorFilterOverlay() {
     
     compactSortContainer.appendChild(sortLabel);
     compactSortContainer.appendChild(compactSortSelect);
-    compactSortContainer.appendChild(createHideDoneButton(true));
+    compactSortContainer.appendChild(createHideDoneButton());
     compactCollapsibleContent.appendChild(compactSortContainer);
 
     // Create scrollable content container
@@ -7766,7 +7766,7 @@ function getErrorMapCounter() {
   for (const d of templateManager.errorMapDrawn?.values?.() || []) {
     tiles++; green += d.green; red += d.red; redEmpty += d.redEmpty;
   }
-  return `🟩 ${green} · 🟥 ${red + redEmpty} (${red} falsch, ${redEmpty} leer) · ${tiles} Tiles`;
+  return { 'right': green, 'wrong': red, 'empty': redEmpty, 'tiles': tiles };
 }
 
 /** Short summary of the analysed tiles (shown when the error map is switched on) */
@@ -8797,13 +8797,11 @@ function updateFinishEstimate(tracker, painted, required) {
     for (let i = 1; i <= 20; i++) options += `<option value="${i}" ${i === savedPlayers ? 'selected' : ''}>${i} Spieler</option>`;
     box.innerHTML = `
       <div style="display:flex; gap:5px; align-items:center;">
-        <select id="bm-eta-players" style="min-width:0; flex:0 1 auto; background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">${options}</select>
+        <select id="bm-eta-players" title="Anzahl der Spieler, die mitmalen">${options}</select>
         <span>Ziel</span>
-        <input id="bm-eta-target" type="number" min="1" max="100" step="0.1" value="${savedTarget}" style="width:42px; flex:none; text-align:center; appearance:textfield; -moz-appearance:textfield; background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:2px 4px;">
+        <input id="bm-eta-target" type="number" min="1" max="100" step="0.1" value="${savedTarget}" title="Ziel in Prozent">
         <span>%</span>
-        <label title="Flaggen-Bonus: Flagge des Landes, in dem du malst, ausgerüstet. 10% der gesetzten Pixel kommen als Ladungen zurück" style="display:flex; align-items:center; gap:3px; margin-left:auto; white-space:nowrap; cursor:pointer;">
-          <input id="bm-eta-flag" type="checkbox" ${savedFlag ? 'checked' : ''}> 🏳️ +10%
-        </label>
+        <button id="bm-eta-flag" type="button" aria-pressed="${savedFlag}" title="Flaggen-Bonus: Flagge des Landes, in dem du malst, ausgerüstet. 10% der gesetzten Pixel kommen als Ladungen zurück">🏳️ +10%</button>
       </div>
       <div id="bm-eta-result" style="color:#a7f3d0; font-weight:600; line-height:1.35;"></div>
     `;
@@ -8812,7 +8810,12 @@ function updateFinishEstimate(tracker, painted, required) {
     playersEl.addEventListener('change', () => { localStorage.setItem('bmEtaPlayers', playersEl.value); updateMiniTracker(); });
     targetEl.addEventListener('change', () => { localStorage.setItem('bmEtaTarget', targetEl.value); updateMiniTracker(); });
     const flagEl = box.querySelector('#bm-eta-flag');
-    flagEl.addEventListener('change', () => { localStorage.setItem('bmEtaFlag', String(flagEl.checked)); updateMiniTracker(); });
+    flagEl.addEventListener('click', () => {
+      const on = flagEl.getAttribute('aria-pressed') !== 'true';
+      flagEl.setAttribute('aria-pressed', String(on));
+      localStorage.setItem('bmEtaFlag', String(on));
+      updateMiniTracker();
+    });
     // Stop wplace hotkeys while typing
     targetEl.addEventListener('keydown', (e) => e.stopPropagation());
     tracker.appendChild(box);
@@ -8836,7 +8839,7 @@ function updateFinishEstimate(tracker, painted, required) {
   }
   // Flag bonus: 10% of every placed pixel comes back as a charge, and the refunded charges
   // are refunded again when spent, so each pixel effectively costs 0.9 charges (rate x 1/0.9)
-  const flag = !!box.querySelector('#bm-eta-flag')?.checked;
+  const flag = box.querySelector('#bm-eta-flag').getAttribute('aria-pressed') === 'true';
   const rateFactor = flag ? 1 / 0.9 : 1;
   const ms = needed * cooldownMs / players / rateFactor;
   const finish = new Date(Date.now() + ms);
