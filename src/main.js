@@ -4771,7 +4771,7 @@ function buildOverlayMain() {
         }).buildElement()
       .buildElement()
       .addDiv({'id': 'bm-contain-buttons-template'})
-        .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/bmp, image/gif'},
+        .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/avif, .avif, image/bmp, image/gif'},
           (instance, container, input) => {
             input.addEventListener('click', () => { input.value = ''; }); // choosing the same picture again opens it again
             input.addEventListener('change', () => { if (input.files[0]) startTemplateEditor(instance, input.files[0], null); });
