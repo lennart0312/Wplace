@@ -26,6 +26,7 @@ export default class ApiManager {
     this.coordsTilePixel = []; // Contains the last detected tile/pixel coordinate pair requested
     this.templateCoordsTilePixel = []; // Contains the last "enabled" template coords
     this.tileServerBase = null; // Remember last seen tile server base URL
+    this.extraColorsBitmap = null; // Unlocked premium colors, null = not logged in yet
   }
 
   /** Determines if the spontaneously recieved response is something we want.
@@ -101,6 +102,7 @@ export default class ApiManager {
             ));
           }
           this.templateManager.userID = dataJSON['id'];
+          this.extraColorsBitmap = dataJSON['extraColorsBitmap'] ?? null; // unlocked premium colors (bit 0 = color 32)
           pixelTracker.myUserId = dataJSON['id']; // used to recognise our own pixels via pixel info lookup
           
           // Store paint/cooldown information for external access
