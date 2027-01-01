@@ -1,5 +1,5 @@
 /** Steve Marble: collapsible sections and a size setting for the main panel.
- * The panel is built by main.js and parts of it (progress tracker, finish estimate) are
+ * The panel is built by main.js and parts of it (the progress tracker) are
  * re-rendered all the time, so the arrows are (re-)attached by an observer instead of
  * being part of the original markup.
  * @since 1.3.0 (Steve Marble)
@@ -63,7 +63,6 @@ function sections() {
   const infoSep = separators.find(s => /Information/.test(s.textContent));
   const tplSep = separators.find(s => /Template/.test(s.textContent));
   const tracker = document.getElementById('bm-mini-tracker');
-  const eta = document.getElementById('bm-eta-box');
   const status = overlay.querySelector('textarea');
   const statusHeader = document.getElementById('bm-status-header');
   return [
@@ -76,7 +75,6 @@ function sections() {
       return [document.getElementById('bm-contain-coords'), ...rest];
     } },
     { key: 'progress', boxed: true, label: 'Template Progress', title: tracker?.querySelector('.tracker-title'), body: () => tracker ? [...tracker.children].slice(1) : [] },
-    { key: 'eta', boxed: true, label: 'Fertig-Schätzung', title: eta?.firstElementChild, body: () => eta ? [...eta.children].slice(1) : [] },
     { key: 'status', label: 'Status', title: statusHeader, body: () => [status] },
   ];
 }

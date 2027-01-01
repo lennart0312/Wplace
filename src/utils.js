@@ -532,20 +532,19 @@ export function formatGermanDateTime(date) {
   return `${days[d.getDay()]} ${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())} Uhr`;
 }
 
-/** Formats a duration in ms as "12d 4h 5m" / "4h 5m" / "5m"
- * @param {number} ms
+/** Formats how many calendar days away a date is: "heute" / "morgen" / "in 61 Tagen"
+ * @param {Date} date
+ * @param {Date} [now]
  * @returns {string}
- * @since 1.1.0
+ * @since 1.3.5
  */
-export function formatDuration(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '0m';
-  const totalMin = Math.ceil(ms / 60000);
-  const d = Math.floor(totalMin / 1440);
-  const h = Math.floor((totalMin % 1440) / 60);
-  const m = totalMin % 60;
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+export function formatDaysUntil(date, now = new Date()) {
+  // Compare the dates as UTC midnights, so daylight saving changes do not shift the result
+  const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(date) - day(now)) / 86400000);
+  if (!Number.isFinite(days)) return '–';
+  if (days <= 0) return 'heute';
+  return days === 1 ? 'morgen' : `in ${days.toLocaleString()} Tagen`;
 }
 
 // ---------------------------------------------------------------- fast PNG encoder (Steve Marble 1.2.3)
