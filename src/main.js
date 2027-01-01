@@ -4238,6 +4238,17 @@ async function createTemplateFromPicture(blob, name, coords) {
   updateColorMenuDisplay(false, true); // Force update without resetting filters
 }
 
+/** Makes the name unique ("cat" -> "cat (2)"). createTemplate() replaces a template with the same name and
+ * pixel count, but a new picture must never remove a template somebody is still working on.
+ * @since 1.4.0
+ */
+function getFreeTemplateName(name) {
+  const used = new Set(Object.values(templateManager.templatesJSON?.templates ?? {}).map(t => t.name));
+  let free = name;
+  for (let i = 2; used.has(free); i++) free = `${name} (${i})`;
+  return free;
+}
+
 /** Opens the picture on the map, where it can be moved, resized and converted to the wplace colors
  * @since 1.4.0
  */
@@ -4247,7 +4258,7 @@ function startTemplateEditor(instance, file, coords) {
     coords,
     extraColorsBitmap: apiManager.extraColorsBitmap,
     getSelectedPixel: () => apiManager.coordsTilePixel,
-    onCreate: createTemplateFromPicture
+    onCreate: (blob, name, coords) => createTemplateFromPicture(blob, getFreeTemplateName(name), coords)
   }).catch((error) => {
     console.error('[Steve Marble] could not open the picture', error);
     instance.handleDisplayError(`Bild konnte nicht geöffnet werden: ${error.message}`);
