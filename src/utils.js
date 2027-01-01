@@ -50,6 +50,19 @@ export function negativeSafeModulo(a, b) {
  * @since 1.0.0 
  */
 export function getDebugLoggingEnabled() {
+  // debugLog() runs hundreds of times per tile: read the storage at most every 2 seconds
+  const now = Date.now();
+  if (debugFlag === null || now - debugFlagTime > 2000 || now < debugFlagTime) {
+    debugFlag = readDebugLoggingEnabled();
+    debugFlagTime = now;
+  }
+  return debugFlag;
+}
+
+let debugFlag = null;
+let debugFlagTime = 0;
+
+function readDebugLoggingEnabled() {
   try {
     let debugEnabled = null;
     
@@ -76,6 +89,7 @@ export function getDebugLoggingEnabled() {
  * @since 1.0.0
  */
 export function saveDebugLoggingEnabled(enabled) {
+  debugFlag = null;
   try {
     const enabledString = JSON.stringify(enabled);
     

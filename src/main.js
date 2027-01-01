@@ -34,6 +34,9 @@ const name = GM_info.script.name.toString(); // Name of userscript
 const version = GM_info.script.version.toString(); // Version of userscript
 const consoleStyle = 'color: cornflowerblue;'; // The styling for the console logs
 
+const trackerShown = new WeakMap(); // mini tracker element -> {css, html} it shows
+const dragControllers = new Map(); // window name -> AbortController of its page listeners
+
 /** Injects code into the client
  * This code will execute outside of TamperMonkey's sandbox
  * @param {*} callback - The code to execute
@@ -257,7 +260,6 @@ inject(() => {
     }
 
     const response = await originalFetch.apply(this, args); // Sends a fetch
-    const cloned = response.clone(); // Makes a copy of the response
 
     // Retrieves the endpoint name. Unknown endpoint = "ignore"
     const endpointName = ((args[0] instanceof Request) ? args[0]?.url : args[0]) || 'ignore';
@@ -285,7 +287,7 @@ inject(() => {
     }
 
     // Check Content-Type to only process JSON
-    const contentType = cloned.headers.get('content-type') || '';
+    const contentType = response.headers.get('content-type') || '';
 
     // Color picker (eyedropper): wplace loads the tile with fetch(url, {}) and reads the clicked
     // pixel. We answer with the real tile where the pixels of our templates replace the canvas
@@ -294,6 +296,7 @@ inject(() => {
     // fetch options and keep getting the real tile.
     const isPickerFetch = pickerShape && response.ok && contentType.includes('image/');
     if (isPickerFetch) {
+      const cloned = response.clone(); // the original is the fallback
       try {
         const blob = await cloned.blob();
         return await new Promise((resolve) => {
@@ -317,7 +320,7 @@ inject(() => {
       // console.log(`%c${name}%c: Sending JSON message about endpoint "${endpointName}"`, consoleStyle, '');
 
       // Sends a message about the endpoint it spied on
-      cloned.json()
+      response.clone().json()
         .then(jsonData => {
           window.postMessage({
             source: 'blue-marble',
@@ -342,7 +345,7 @@ inject(() => {
 
       const blink = Date.now(); // Current time
 
-      const blob = await cloned.blob(); // The original blob
+      const blob = await response.blob(); // The original blob (the site gets a new response below)
 
       // Since this code does not run in the userscript, we can't use debugLog().
       // console.log(`%c${name}%c: ${fetchedBlobQueue.size} Sending IMAGE message about endpoint "${endpointName}"`, consoleStyle, '');
@@ -357,7 +360,7 @@ inject(() => {
 
           // The tile id says "same picture as last time" (it only changes when the rendered tile changes).
           // The map uses it to skip re-uploading an unchanged 3x tile to the GPU (see installTileUploadSkip).
-          const headers = new Headers(cloned.headers);
+          const headers = new Headers(response.headers);
           if (tileId != null) {
             headers.set('x-steve-tile-id', String(tileId));
             bmTileIds.set(endpointName.split('?')[0], String(tileId));
@@ -366,8 +369,8 @@ inject(() => {
           // Creates a new response
           resolve(new Response(blobProcessed, {
             headers: headers,
-            status: cloned.status,
-            statusText: cloned.statusText
+            status: response.status,
+            statusText: response.statusText
           }));
 
           // Since this code does not run in the userscript, we can't use debugLog().
@@ -683,7 +686,7 @@ async function loadTemplates() {
   
   // Enhanced template loading with recovery
   try {
-    templateManager.importJSON(storageTemplates); // Loads the templates
+    templateManager.importJSON(storageTemplates)?.then(showLoadedTemplates); // Loads the templates
     debugLog(`Templates imported successfully from ${storageSource}`);
     
     if (templateCount === 0) {
@@ -726,6 +729,17 @@ async function loadTemplates() {
       throw recoveryError;
     }
   }
+}
+
+/** Tiles the map loaded before the templates were ready have no template on them.
+ * Loads them again now instead of waiting for wplace's next refresh.
+ * @since 1.11.0
+ */
+function showLoadedTemplates() {
+  if (isTileRefreshPaused() || !templateManager.recentRealTiles?.size) return;
+  const waiting = templateManager.templatesArray.some(t => templateManager.isTemplateEnabled(`${t.sortID} ${t.authorID}`) &&
+    Object.keys(t.chunked).some(key => templateManager.recentRealTiles.has(key.split(',').slice(0, 2).map(Number).join())));
+  if (waiting) reloadMapTiles();
 }
 
 // Emergency data recovery function
@@ -3834,6 +3848,19 @@ function buildOverlayTabTemplate() {
 
 
 
+/** Every time a window is built it adds mouse and touch listeners to the page. Without this they piled up
+ * and all of them ran on every mouse move.
+ * @param {string} name - the window
+ * @returns {AbortSignal} for the listeners; aborted when the window is built again
+ * @since 1.11.0
+ */
+function newDragSignal(name) {
+  dragControllers.get(name)?.abort();
+  const controller = new AbortController();
+  dragControllers.set(name, controller);
+  return controller.signal;
+}
+
 /** Builds and displays the color filter overlay
  * @since 1.0.0
  */
@@ -3849,6 +3876,8 @@ function buildColorFilterOverlay() {
   if (existingOverlay) {
     existingOverlay.remove();
   }
+
+  const dragSignal = newDragSignal('filter'); // ends the listeners of the previous window
 
   debugLog('[Color Filter] Starting color filter overlay build...');
 
@@ -3997,7 +4026,7 @@ function buildColorFilterOverlay() {
           box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05); 
           display: flex; flex-direction: column; overflow: hidden; 
           font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
-          backdrop-filter: blur(16px); position: relative;
+          position: relative;
         }
         .bmcf-overlay::before {
           content: ''; position: absolute; inset: 0; border-radius: 20px; 
@@ -7409,7 +7438,7 @@ function buildColorFilterOverlay() {
       
       colorFilterOverlay.style.left = clampedLeft + 'px';
       colorFilterOverlay.style.top = clampedTop + 'px';
-    });
+    }, { signal: dragSignal });
 
     document.addEventListener('touchmove', (e) => {
       if (!isDragging) return;
@@ -7426,7 +7455,7 @@ function buildColorFilterOverlay() {
       colorFilterOverlay.style.left = clampedLeft + 'px';
       colorFilterOverlay.style.top = clampedTop + 'px';
       e.preventDefault();
-    }, { passive: false });
+    }, { passive: false, signal: dragSignal });
 
     document.addEventListener('mouseup', () => {
       if (isDragging) {
@@ -7437,14 +7466,14 @@ function buildColorFilterOverlay() {
         dragBar.style.opacity = '0.8';
         colorFilterOverlay.style.userSelect = '';
       }
-    });
+    }, { signal: dragSignal });
 
     document.addEventListener('touchend', () => {
       if (isDragging) {
         isDragging = false;
         colorFilterOverlay.style.userSelect = '';
       }
-    });
+    }, { signal: dragSignal });
   }).catch(err => {
     console.error('Failed to load color palette:', err);
     overlayMain.handleDisplayError('Failed to load color palette!');
@@ -7875,8 +7904,10 @@ function updatePaletteLeftBadges(pixelStats) {
       if (!btn.style.position) btn.style.position = 'relative';
       btn.appendChild(badge);
     }
-    badge.textContent = left.toLocaleString();
-    badge.style.display = left > 0 ? 'block' : 'none';
+    const text = left.toLocaleString();
+    if (badge.textContent !== text) badge.textContent = text;
+    const display = left > 0 ? 'block' : 'none';
+    if (badge.style.display !== display) badge.style.display = display;
   });
 }
 
@@ -8650,7 +8681,7 @@ function updateMiniTracker() {
   // Style the tracker - COMPACT SLATE THEME (responsive to minimized state)
   const isMainMinimizedForStyle = mainOverlay && (mainOverlay.style.width === '60px' || mainOverlay.style.height === '76px' || mainOverlay.style.width === '72px');
   
-  tracker.style.cssText = `
+  const trackerCss = `
     background: linear-gradient(135deg, #1e293b, #334155);
     border: 1px solid #475569;
     border-radius: 12px;
@@ -8668,6 +8699,8 @@ function updateMiniTracker() {
     letter-spacing: -0.01em;
     box-sizing: border-box;
   `;
+  const shown = trackerShown.get(tracker) ?? {}; // nothing is written to the page while nothing has changed
+  if (shown.css !== trackerCss) tracker.style.cssText = trackerCss;
   
   // LAYOUT CSS GRID - HTML LIMPO
   let trackerHtml;
@@ -8692,12 +8725,16 @@ function updateMiniTracker() {
   }
   // Replace everything except the finish estimate: it stays attached, so an open
   // dropdown or a focused input survives the frequent re-renders
-  for (const child of [...tracker.children]) {
-    if (child.id !== 'bm-eta-box') child.remove();
+  if (shown.html !== trackerHtml) {
+    for (const child of [...tracker.children]) {
+      if (child.id !== 'bm-eta-box') child.remove();
+    }
+    tracker.insertAdjacentHTML('afterbegin', trackerHtml);
   }
-  tracker.insertAdjacentHTML('afterbegin', trackerHtml);
+  trackerShown.set(tracker, { css: trackerCss, html: trackerHtml });
   
   // Aplicar estilos CSS às classes - SLATE THEME COMPACT (fixed styles)
+  if (!document.getElementById('tracker-styles')) {
   const style = document.createElement('style');
   style.textContent = `
     .tracker-title {
@@ -8746,13 +8783,9 @@ function updateMiniTracker() {
       line-height: 1.2;
     }
   `;
-  // Remove existing styles and add updated ones to ensure state changes are reflected
-  const existingStyle = document.getElementById('tracker-styles');
-  if (existingStyle) {
-    existingStyle.remove();
-  }
   style.id = 'tracker-styles';
   document.head.appendChild(style);
+  }
   
   updateFinishEstimate(tracker, totalPainted, totalRequired);
 
@@ -8843,10 +8876,11 @@ function updateFinishEstimate(tracker, painted, required) {
   const rateFactor = flag ? 1 / 0.9 : 1;
   const ms = needed * cooldownMs / players / rateFactor;
   const finish = new Date(Date.now() + ms);
-  resultEl.innerHTML = `
+  const resultHtml = `
     <div style="font-size:1rem; font-weight:700; letter-spacing:-0.02em;">${formatGermanDateTime(finish)}</div>
     <div style="color:#94a3b8; font-weight:500;">${formatDaysUntil(finish)}</div>
   `;
+  if (resultEl.innerHTML !== resultHtml) resultEl.innerHTML = resultHtml;
 }
 
 function createTopProgressBar() {
@@ -9929,6 +9963,7 @@ window.updateColorMenuCache = updateColorMenuCache;
  * @since 1.0.0
  */
 function buildCrosshairSettingsOverlay() {
+  const dragSignal = newDragSignal('settings');
   try {
     // Ensure Slate theme CSS variables are available globally
     if (!document.getElementById('bm-settings-styles')) {
@@ -10051,7 +10086,6 @@ function buildCrosshairSettingsOverlay() {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
       border: 1px solid #334155;
-      backdrop-filter: blur(16px);
       overflow: hidden;
     `;
   
@@ -12238,11 +12272,11 @@ function buildCrosshairSettingsOverlay() {
       
       settingsOverlay.style.left = clampedLeft + 'px';
       settingsOverlay.style.top = clampedTop + 'px';
-    });
+    }, { signal: dragSignal });
 
     document.addEventListener('mouseup', () => {
       isDragging = false;
-    });
+    }, { signal: dragSignal });
     
   } catch (error) {
     console.error('Failed to build Crosshair Settings overlay:', error);

@@ -10,7 +10,6 @@ import { getTileRefreshPaused, saveTileRefreshPaused, getSmartTileCacheEnabled, 
 let tileRefreshPaused = false;
 let originalDrawTemplateOnTile = null;
 let frozenTileCache = new Map(); // Cache de tiles com templates aplicados
-let isCapturingState = false; // Flag para evitar recursão durante captura
 
 /** Smart tile cache system for persistent performance improvement */
 let smartTileCacheEnabled = true;
@@ -156,6 +155,25 @@ function evictLRUEntries() {
     debugLog(`[Tile Cache] Evicted ${entriesToRemove.length} LRU entries, cache size now: ${smartTileCache.size}`);
 }
 
+const MAX_VERSIONS = 3; // more than one, because wplace's servers can answer with the old and the new tile in turn
+const tileVersions = new Map(); // cache key without the content hash -> newest cache keys
+
+/** Every painted pixel makes a new version of a tile. Old versions are not needed again, but used to
+ * stay in memory (about 1 MB each) until the cache was full.
+ * @since 1.11.0
+ */
+function dropOldVersions(cacheKey) {
+  const base = cacheKey.replace(/_[^_]*_[^_]*$/, '');
+  const keys = (tileVersions.get(base) ?? []).filter(key => key !== cacheKey);
+  keys.push(cacheKey);
+  while (keys.length > MAX_VERSIONS) {
+    const old = keys.shift();
+    smartTileCache.delete(old);
+    cacheAccessOrder.delete(old);
+  }
+  tileVersions.set(base, keys);
+}
+
 /** Stores a processed tile in the smart cache
  * @param {string} cacheKey - The cache key
  * @param {*} processedTile - The processed tile data
@@ -167,6 +185,7 @@ function storeInSmartCache(cacheKey, processedTile) {
   try {
     smartTileCache.set(cacheKey, processedTile);
     updateCacheAccess(cacheKey);
+    dropOldVersions(cacheKey);
     evictLRUEntries();
     
     // Save cache statistics periodically
@@ -215,6 +234,7 @@ function saveCacheStatistics() {
  */
 function clearSmartTileCache() {
   smartTileCache.clear();
+  tileVersions.clear();
   cacheAccessOrder.clear();
   cacheHits = 0;
   cacheMisses = 0;
@@ -279,48 +299,47 @@ export function initializeTileRefreshPause(templateManager) {
   // Store reference to original function and wrap it with smart caching
   if (!originalDrawTemplateOnTile) {
     originalDrawTemplateOnTile = templateManager.drawTemplateOnTile.bind(templateManager);
-    
-    // Wrap the original function with smart caching and freeze functionality
-    templateManager.drawTemplateOnTile = async function(tileBlob, tileCoords) {
-      // Generate cache key for smart cache
-      const cacheKey = await buildCacheKey(tileCoords, this, tileBlob);
-      
-      // Try to get from smart cache first (if enabled and not paused)
-      if (!tileRefreshPaused && smartTileCacheEnabled) {
-        const cachedResult = getFromSmartCache(cacheKey);
-        if (cachedResult) {
-          return cachedResult;
-        }
-      }
-      
-      // Process tile with original function (cache miss or disabled)
-      const result = await originalDrawTemplateOnTile(tileBlob, tileCoords);
-      
-      // Store in smart cache for future use
-      if (!tileRefreshPaused && !isCapturingState && smartTileCacheEnabled) {
-        storeInSmartCache(cacheKey, result);
-        
-        // Also store in frozen cache for pause functionality
-        const tileKey = Array.isArray(tileCoords) ? 
-          tileCoords[0].toString().padStart(4, '0') + ',' + tileCoords[1].toString().padStart(4, '0') : 
-          tileCoords.toString();
-        frozenTileCache.set(tileKey, result);
-        
-        // Limit frozen cache size to prevent memory issues
-        if (frozenTileCache.size > 100) {
-          const firstKey = frozenTileCache.keys().next().value;
-          frozenTileCache.delete(firstKey);
-        }
-      }
-      
-      return result;
-    };
   }
   
   // Apply the pause state
   applyTileRefreshPause(templateManager);
   
   debugLog('[Tile Manager] Initialized with cache and pause functionality. Paused:', tileRefreshPaused);
+}
+
+const rendering = new Map(); // cache key -> promise of the tile that is being drawn
+
+/** drawTemplateOnTile() with the tile cache in front. Called as a method of the template manager.
+ * While the map moves, wplace asks for the same tile every 0.5 s. A request for a tile that is
+ * already being drawn waits for it instead of drawing it a second time.
+ * @since 1.11.0
+ */
+async function drawCached(tileBlob, tileCoords) {
+  const cacheKey = await buildCacheKey(tileCoords, this, tileBlob);
+  if (smartTileCacheEnabled) {
+    const cachedResult = getFromSmartCache(cacheKey);
+    if (cachedResult) return cachedResult;
+    const running = rendering.get(cacheKey);
+    if (running) return running;
+  }
+
+  const render = (async () => {
+    const result = await originalDrawTemplateOnTile(tileBlob, tileCoords);
+    if (!tileRefreshPaused && smartTileCacheEnabled) {
+      storeInSmartCache(cacheKey, result);
+      // Also kept for the pause function
+      const tileKey = tileCoords[0].toString().padStart(4, '0') + ',' + tileCoords[1].toString().padStart(4, '0');
+      frozenTileCache.set(tileKey, result);
+      if (frozenTileCache.size > 100) frozenTileCache.delete(frozenTileCache.keys().next().value);
+    }
+    return result;
+  })();
+  rendering.set(cacheKey, render);
+  try {
+    return await render;
+  } finally {
+    if (rendering.get(cacheKey) === render) rendering.delete(cacheKey);
+  }
 }
 
 /** Applies the tile refresh pause setting to the template manager
@@ -349,40 +368,7 @@ function applyTileRefreshPause(templateManager) {
   } else {
     // When resuming, restore the wrapped function that continues smart caching
     if (originalDrawTemplateOnTile) {
-      templateManager.drawTemplateOnTile = async function(tileBlob, tileCoords) {
-        // Generate cache key for smart cache
-        const cacheKey = await buildCacheKey(tileCoords, this, tileBlob);
-        
-        // Try to get from smart cache first
-        if (smartTileCacheEnabled) {
-          const cachedResult = getFromSmartCache(cacheKey);
-          if (cachedResult) {
-            return cachedResult;
-          }
-        }
-        
-        // Process tile with original function (cache miss or disabled)
-        const result = await originalDrawTemplateOnTile(tileBlob, tileCoords);
-        
-        // Store in smart cache for future use
-        if (!tileRefreshPaused && !isCapturingState && smartTileCacheEnabled) {
-          storeInSmartCache(cacheKey, result);
-          
-          // Also store in frozen cache for pause functionality
-          const tileKey = Array.isArray(tileCoords) ? 
-            tileCoords[0].toString().padStart(4, '0') + ',' + tileCoords[1].toString().padStart(4, '0') : 
-            tileCoords.toString();
-          frozenTileCache.set(tileKey, result);
-          
-          // Limit frozen cache size to prevent memory issues
-          if (frozenTileCache.size > 100) {
-            const firstKey = frozenTileCache.keys().next().value;
-            frozenTileCache.delete(firstKey);
-          }
-        }
-        
-        return result;
-      };
+      templateManager.drawTemplateOnTile = drawCached;
     }
   }
 }
