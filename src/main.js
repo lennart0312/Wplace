@@ -1457,8 +1457,8 @@ applyDragMode(dragModeEnabled);
 apiManager.spontaneousResponseListener(overlayMain); // Reads spontaneous fetch responces
 
 observeBlack(); // Observes the black palette color
-observeOpacityButton(); // Observes and adds the Map button above opacity button
-initSteveTools({ templateManager, overlay: overlayMain, flyTo: (lat, lng, zoom) => flyToLatLng(lat, lng, zoom) }); // Steve Marble features
+observeOpacityButton(); // Adds the container of the 🧰 button
+initSteveTools({ templateManager, overlay: overlayMain, flyTo: (lat, lng, zoom) => flyToLatLng(lat, lng, zoom), errorMap: { isEnabled: getErrorMapEnabled, toggle: switchErrorMap, getCounter: getErrorMapCounter } }); // Steve Marble features
 initPanelLayout(); // Collapsible sections + panel size
 initUpdateChecker(); // Update button when a new version is published
 
@@ -1528,12 +1528,12 @@ function observeBlack() {
   observer.observe(document.body, { childList: true, subtree: true });
 }
 
-/** Observes and adds the Map button above the opacity button
+/** Adds the container of the 🧰 button to the map
  * @since 1.0.0
  */
 function observeOpacityButton() {
     const ensureButtons = () => {
-        // Check if we already added our Map button container
+        // Check if we already added our container
         let mapButtonContainer = document.querySelector('#bm-map-button-container');
         if (mapButtonContainer) return;
 
@@ -1542,7 +1542,7 @@ function observeOpacityButton() {
         // We no longer depend on it: wait until the map exists, then add our own fixed container.
         if (!document.body || !document.querySelector('#map, canvas.maplibregl-canvas')) return;
 
-        // Create a new container for the Map button positioned above the opacity button
+        // Create the container above wplace's own buttons
         mapButtonContainer = document.createElement('div');
         mapButtonContainer.id = 'bm-map-button-container';
         mapButtonContainer.className = 'fixed z-30';
@@ -1554,41 +1554,7 @@ function observeOpacityButton() {
             left: calc(env(safe-area-inset-left, 0px) + 12px);
         `;
 
-        // Create the Map button
-        const mapButton = document.createElement('button');
-        mapButton.id = 'bm-button-map-positioned';
-        mapButton.innerHTML = '🗺️';
-        mapButton.className = 'btn btn-lg btn-square sm:btn-xl z-30 shadow-md text-base-content/80';
-        mapButton.title = 'Error Map View';
-
-        // Initialize button appearance based on saved state
-        styleErrorMapButton(mapButton);
-
-        // Click toggles on/off. On = every template pixel that is not right is red:
-        // wrong color (from anyone) AND not placed yet. Green = correct.
-        mapButton.onclick = function() {
-            // A paused tile refresh freezes the old tiles, so the error map could never change: resume
-            if (isTileRefreshPaused()) {
-                toggleTemplatePause();
-            }
-            import('./tileManager.js').then(tm => tm.invalidateCacheForSettingsChange?.());
-            setErrorMapIncludeMissing(true);
-            templateManager.errorMapDrawn?.clear?.(); // badge/diagnosis only count tiles drawn after this click
-            toggleErrorMapMode();
-            styleErrorMapButton(this);
-            const mode = !getErrorMapEnabled() ? 'aus' : 'an – Grün = richtig, Rot = falsch oder nicht gesetzt';
-            overlayMain.handleDisplayStatus(`Error Map ${mode}`);
-            // Diagnosis after the tiles were redrawn: what the analysis found in the loaded tiles
-            if (getErrorMapEnabled()) {
-                setTimeout(() => overlayMain.handleDisplayStatus(`Error Map ${mode}\n${errorMapDiagnosis()}`), 4000);
-            }
-        };
-
-        // Add the buttons to our container
-        mapButtonContainer.appendChild(mapButton);
-        startErrorMapBadge(mapButton);
-
-        // Insert the Map button container directly into the body with fixed positioning
+        // steveTools.js puts its 🧰 button in here
         document.body.appendChild(mapButtonContainer);
     };
     // Run now, on DOM changes, and periodically (the map may already be fully rendered when we start)
@@ -8387,30 +8353,14 @@ function setErrorMapIncludeMissing(enabled) {
   templateManager.showUnpaintedAsWrong = !!enabled;
 }
 
-/** Live counter next to the error map button (only while the error map is on):
- * what the error map drew in the tiles since it was switched on, plus the script version.
+/** Live counter: what the error map drew in the tiles since it was switched on
  * @since 1.2.2 (Steve Marble) */
-function startErrorMapBadge(mapButton) {
-  if (document.getElementById('bm-errormap-badge')) return;
-  const badge = document.createElement('div');
-  badge.id = 'bm-errormap-badge';
-  badge.style.cssText = 'position:fixed;z-index:9999;padding:3px 7px;border-radius:8px;background:rgba(15,23,42,.88);color:#fff;font:600 11px/1.3 system-ui,sans-serif;pointer-events:none;white-space:nowrap;display:none';
-  document.body.appendChild(badge);
-  const update = () => {
-    if (!document.body.contains(mapButton)) { mapButton = document.querySelector('#bm-button-map-positioned') || mapButton; }
-    if (!getErrorMapEnabled() || !document.body.contains(mapButton)) { badge.style.display = 'none'; return; }
-    let green = 0, red = 0, redEmpty = 0, tiles = 0;
-    for (const d of templateManager.errorMapDrawn?.values?.() || []) {
-      tiles++; green += d.green; red += d.red; redEmpty += d.redEmpty;
-    }
-    const r = mapButton.getBoundingClientRect();
-    badge.style.left = `${Math.round(r.right + 6)}px`;
-    badge.style.top = `${Math.round(r.top + r.height / 2 - 10)}px`;
-    badge.textContent = `🟩 ${green} · 🟥 ${red + redEmpty} (${red} falsch, ${redEmpty} leer) · ${tiles} Tiles · v${version}`;
-    badge.style.display = 'block';
-  };
-  update();
-  setInterval(update, 1000);
+function getErrorMapCounter() {
+  let green = 0, red = 0, redEmpty = 0, tiles = 0;
+  for (const d of templateManager.errorMapDrawn?.values?.() || []) {
+    tiles++; green += d.green; red += d.red; redEmpty += d.redEmpty;
+  }
+  return `🟩 ${green} · 🟥 ${red + redEmpty} (${red} falsch, ${redEmpty} leer) · ${tiles} Tiles`;
 }
 
 /** Short summary of the analysed tiles (shown when the error map is switched on) */
@@ -8440,17 +8390,21 @@ function refreshErrorMapTiles() {
   }, 50);
 }
 
-/** Colors the 🗺️ button according to the current error map mode */
-function styleErrorMapButton(button) {
-  if (!button) return;
-  if (!getErrorMapEnabled()) {
-    button.style.background = '';
-    button.style.color = '';
-    button.title = 'Error Map: aus (klicken = falsche Pixel rot)';
-  } else {
-    button.style.background = 'linear-gradient(135deg, #10b981 0%, #10b981 50%, #ef4444 50%, #ef4444 100%)';
-    button.style.color = 'white';
-    button.title = 'Error Map an: Grün = richtig, Rot = falsch oder nicht gesetzt (klicken = aus)';
+/** Switches the error map on/off (button in the Steve Tools panel). On = every template pixel that is
+ * not right is red: wrong color (from anyone) AND not placed yet. Green = correct.
+ */
+function switchErrorMap() {
+  // A paused tile refresh freezes the old tiles, so the error map could never change: resume
+  if (isTileRefreshPaused()) toggleTemplatePause();
+  import('./tileManager.js').then(tm => tm.invalidateCacheForSettingsChange?.());
+  setErrorMapIncludeMissing(true);
+  templateManager.errorMapDrawn?.clear?.(); // counter/diagnosis only count tiles drawn after this click
+  toggleErrorMapMode();
+  const mode = !getErrorMapEnabled() ? 'aus' : 'an – Grün = richtig, Rot = falsch oder nicht gesetzt';
+  overlayMain.handleDisplayStatus(`Error Map ${mode}`);
+  // Diagnosis after the tiles were redrawn: what the analysis found in the loaded tiles
+  if (getErrorMapEnabled()) {
+    setTimeout(() => { if (getErrorMapEnabled()) overlayMain.handleDisplayStatus(`Error Map ${mode}\n${errorMapDiagnosis()}`); }, 4000);
   }
 }
 

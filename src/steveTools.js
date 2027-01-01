@@ -1,6 +1,7 @@
 /** @file "Steve Tools" panel - features added by the Steve Marble fork:
  *  - Pixel Finder: colors with only a few pixels left (< N) and jump to every single pixel
  *  - Changes: new wrong pixels (own mistakes + other players) with position, count, painter, time
+ *  - Error map: switch and live counter, visible on every tab
  *  - Display: pause the template display, dim/hide wrong placed pixels inside templates, hide finished colors in the color filter
  * @since 1.1.0 (Steve Marble)
  */
@@ -11,7 +12,7 @@ import { colorpalette, canvasPosToLatLng, formatGermanDateTime, escapeHTML } fro
 import pixelTracker from './pixelTracker.js';
 import { getCachedTileCount, isTileRefreshPaused, toggleTileRefreshPause } from './tileManager.js';
 
-let ctx = null; // { templateManager, overlay, flyTo }
+let ctx = null; // { templateManager, overlay, flyTo, errorMap }
 let panel = null;
 let activeTab = 'finder';
 let finderCursor = new Map(); // colorKey -> index of the next pixel for "Next"
@@ -31,10 +32,11 @@ export function initSteveTools(context) {
   // Check all template tiles once after page load: finds changes made while the page was closed
   startupScan();
 
-  // Add the launcher button next to the Error Map buttons (container is created by main.js)
+  // Add the launcher button to the map (container is created by main.js)
   const observer = new MutationObserver(() => addLauncher());
   observer.observe(document.body, { childList: true, subtree: true });
   addLauncher();
+  setInterval(updateErrorMapBar, 1000); // live counter
 }
 
 function addLauncher() {
@@ -44,7 +46,7 @@ function addLauncher() {
   btn.id = 'bm-button-steve-tools';
   btn.innerHTML = '🧰';
   btn.className = 'btn btn-lg btn-square sm:btn-xl z-30 shadow-md text-base-content/80';
-  btn.title = 'Steve Tools (Pixel Finder, neue falsche Pixel, Anzeige)';
+  btn.title = 'Steve Tools (Error Map, Pixel Finder, neue falsche Pixel, Anzeige)';
   btn.onclick = () => toggleSteveTools();
   container.insertBefore(btn, container.firstChild);
   updateBadge();
@@ -295,12 +297,14 @@ function buildPanel() {
       </div>
       <button class="bmst-close" title="Schließen">✕</button>
     </div>
+    <div class="bmst-errormap"><button class="bmst-btn" data-errormap></button><span class="bmst-muted" data-errormap-info></span></div>
     <div class="bmst-body"></div>
   `;
   panel.querySelector('.bmst-close').onclick = () => { panel.remove(); panel = null; };
   panel.querySelectorAll('.bmst-tabs button').forEach(b => {
     b.onclick = () => { activeTab = b.getAttribute('data-tab'); render(); };
   });
+  panel.querySelector('[data-errormap]').onclick = () => { ctx.errorMap.toggle(); updateBadge(); };
   // Don't let wplace react to keys typed into our inputs
   panel.addEventListener('keydown', (e) => e.stopPropagation());
   makeDraggable(panel, panel.querySelector('.bmst-head'));
@@ -318,7 +322,22 @@ function scheduleRender(tab = 'changes') {
   }, tab === 'finder' ? 1000 : 400);
 }
 
+/** Shows whether the error map is on, and what it found */
+function updateErrorMapBar() {
+  if (!panel) return;
+  const on = ctx.errorMap.isEnabled();
+  const btn = panel.querySelector('[data-errormap]');
+  const label = `🗺️ Error Map: ${on ? 'an' : 'aus'}`;
+  if (btn.textContent !== label) btn.textContent = label;
+  btn.classList.toggle('on', on);
+  btn.title = on ? 'Ausschalten' : 'Einschalten: Grün = richtig, Rot = falsch oder nicht gesetzt';
+  const info = on ? ctx.errorMap.getCounter() : 'Grün = richtig, Rot = falsch oder leer';
+  const out = panel.querySelector('[data-errormap-info]');
+  if (out.textContent !== info) out.textContent = info;
+}
+
 function updateBadge() {
+  updateErrorMapBar();
   const c = pixelTracker.counters;
   const problems = c['damaged'] + c['wrong'] + c['erased'];
   const badge = document.getElementById('bmst-badge');
@@ -327,8 +346,11 @@ function updateBadge() {
   if (launcher) {
     launcher.style.boxShadow = problems ? '0 0 0 3px #ef4444' : '';
     const paused = isTileRefreshPaused();
-    launcher.title = (problems ? `Steve Tools: ${problems} neue Problem-Pixel` : 'Steve Tools (Pixel Finder, neue falsche Pixel, Anzeige)')
+    const errorMap = ctx.errorMap.isEnabled();
+    launcher.title = (problems ? `Steve Tools: ${problems} neue Problem-Pixel` : 'Steve Tools (Error Map, Pixel Finder, neue falsche Pixel, Anzeige)')
+      + (errorMap ? ' · Error Map ist an' : '')
       + (paused ? ' · Template-Anzeige ist pausiert' : '');
+    launcher.style.background = errorMap ? 'linear-gradient(135deg, #10b981 0%, #10b981 50%, #ef4444 50%, #ef4444 100%)' : '';
     // Written only when it changes: addLauncher() runs on every DOM change
     const icon = paused ? '🧰<span class="bmst-paused">⏸</span>' : '🧰';
     if (launcher.innerHTML !== icon) launcher.innerHTML = icon;
@@ -764,6 +786,9 @@ function injectStyles() {
     #bm-steve-tools .bmst-tabs button { background:#334155; color:#cbd5e1; border:none; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; }
     #bm-steve-tools .bmst-tabs button.active { background:#2563eb; color:white; }
     #bm-steve-tools .bmst-close { background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; }
+    #bm-steve-tools .bmst-errormap { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #334155; }
+    #bm-steve-tools .bmst-errormap .bmst-btn { flex-shrink:0; }
+    #bm-steve-tools .bmst-errormap .bmst-btn.on { background:linear-gradient(135deg, #059669 0%, #059669 50%, #dc2626 50%, #dc2626 100%); color:white; font-weight:700; }
     #bm-steve-tools .bmst-body { overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
     #bm-steve-tools .bmst-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
     #bm-steve-tools .bmst-card { background:#273449; border:1px solid #3b4a63; border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
