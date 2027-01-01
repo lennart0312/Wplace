@@ -11,7 +11,7 @@ import pixelTracker from './pixelTracker.js';
 import { initSteveTools, createHideDoneButton, reloadMapTiles } from './steveTools.js';
 import { initPanelLayout } from './panelLayout.js';
 import { initUpdateChecker } from './updateChecker.js';
-import { canPlaceOnMap, openTemplateEditor } from './templateEditor.js';
+import { findMap, openTemplateEditor } from './templateEditor.js';
 
 // Ensure debugLog is globally available to prevent ReferenceError - set it immediately
 if (typeof window !== 'undefined') {
@@ -93,6 +93,36 @@ inject(() => {
     Map.prototype.values = patchedValues;
     setTimeout(restore, 10 * 60e3);
   })();
+
+  // Finds the map at ANY time, also when both ways above missed it (script started after the map was created,
+  // or wplace replaced its map). Every map event reads this._eventedParent, which the map itself never sets,
+  // so a temporary getter on Object.prototype gets to see the map. Removed as soon as the map is found.
+  const isLiveMap = (m) => {
+    try { return !!m && typeof m['project'] === 'function' && typeof m['flyTo'] === 'function' && m['getContainer']()['isConnected']; } catch (_) { return false; }
+  };
+  window['__steveFindMap'] = () => {
+    if (isLiveMap(window['bmmap'])) return true;
+    const key = '_eventedParent';
+    if (!Object.prototype.hasOwnProperty(key)) {
+      Object.defineProperty(Object.prototype, key, {
+        configurable: true,
+        enumerable: false,
+        get() {
+          if (isLiveMap(this)) { window['bmmap'] = this; delete Object.prototype[key]; }
+          return undefined;
+        },
+        set(value) { Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true }); }
+      });
+      setTimeout(() => { delete Object.prototype[key]; }, 5000);
+    }
+    // Makes the map fire an event right now
+    const element = document.querySelector('.maplibregl-canvas-container');
+    const rect = element?.getBoundingClientRect();
+    if (rect) element.dispatchEvent(new MouseEvent('mousemove', { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true }));
+    return isLiveMap(window['bmmap']);
+  };
+  // Jumping to pixels and reloading tiles need the map too
+  const mapSearch = setInterval(() => { if (window['__steveFindMap']()) clearInterval(mapSearch); }, 6000);
 
   window.addEventListener('message', (event) => {
     const { source, endpoint, blobID, blobData, blink } = event.data;
@@ -4252,7 +4282,11 @@ function getFreeTemplateName(name) {
 /** Opens the picture on the map, where it can be moved, resized and converted to the wplace colors
  * @since 1.4.0
  */
-function startTemplateEditor(instance, file, coords) {
+async function startTemplateEditor(instance, file, coords) {
+  if (!await findMap()) {
+    instance.handleDisplayError('Die Karte wurde nicht gefunden. Lade die Seite neu, oder trage die Koordinaten ein und klicke auf Create (ohne Vorschau).');
+    return;
+  }
   openTemplateEditor({
     file,
     coords,
@@ -4740,7 +4774,7 @@ function buildOverlayMain() {
         .addInputFile({'id': 'bm-input-file-template', 'textContent': 'Upload Template', 'accept': 'image/png, image/jpeg, image/webp, image/bmp, image/gif'},
           (instance, container, input) => {
             input.addEventListener('click', () => { input.value = ''; }); // choosing the same picture again opens it again
-            input.addEventListener('change', () => { if (input.files[0] && canPlaceOnMap()) startTemplateEditor(instance, input.files[0], null); });
+            input.addEventListener('change', () => { if (input.files[0]) startTemplateEditor(instance, input.files[0], null); });
           })
         .addButton({'id': 'bm-button-create', innerHTML: icons.createIcon + 'Create'}, (instance, button) => {
           button.onclick = async () => {
@@ -4751,7 +4785,7 @@ function buildOverlayMain() {
             const invalid = coordInputs.find(el => !el.checkValidity());
             const coords = invalid ? null : coordInputs.map(el => Number(el.value));
 
-            if (canPlaceOnMap()) { startTemplateEditor(instance, input.files[0], coords); return; }
+            if (await findMap()) { startTemplateEditor(instance, input.files[0], coords); return; }
 
             // The map was not found: place the picture as it is at the coordinates
             if (!coords) { invalid.reportValidity(); instance.handleDisplayError('Coordinates are malformed! Did you try clicking on the canvas first?'); return; }
