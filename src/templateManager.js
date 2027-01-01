@@ -624,7 +624,7 @@ export default class TemplateManager {
           if (v !== lastV) {
             cb = byColor.get(v);
             if (!cb) {
-              cb = { painted: 0, required: 0, wrong: 0, missing: 0, firstWrongPixel: null, firstMissingPixel: null, missingPixels: [], wrongPixels: [] };
+              cb = { painted: 0, required: 0, wrong: 0, missing: 0, missingPixels: [], wrongPixels: [] };
               byColor.set(v, cb);
             }
             lastV = v;
@@ -639,7 +639,6 @@ export default class TemplateManager {
           if (pa < 64) {
             st = 2;
             cb.missing++;
-            if (!cb.firstMissingPixel) cb.firstMissingPixel = [nx, ny];
             if (cb.missingPixels.length < MAX_LIST) cb.missingPixels.push([nx, ny]);
           } else if ((pv & 0xFFFFFF) === v) {
             st = 1;
@@ -649,7 +648,6 @@ export default class TemplateManager {
             st = 3;
             wrongCount++;
             cb.wrong++;
-            if (!cb.firstWrongPixel) cb.firstWrongPixel = [nx, ny];
             if (cb.wrongPixels.length < MAX_LIST) cb.wrongPixels.push([nx, ny]);
             // Feature: dim / hide wrong placed pixels inside the template
             if (wrongOpacity < 1) {
