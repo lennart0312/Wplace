@@ -1,7 +1,7 @@
 /** @file "Steve Tools" panel - features added by the Steve Marble fork:
  *  - Pixel Finder: colors with only a few pixels left (< N) and jump to every single pixel
  *  - Changes: new wrong pixels (own mistakes + other players) with position, count, painter, time
- *  - Display: dim/hide wrong placed pixels inside templates, hide finished colors in the color filter
+ *  - Display: pause the template display, dim/hide wrong placed pixels inside templates, hide finished colors in the color filter
  * @since 1.1.0 (Steve Marble)
  */
 
@@ -9,6 +9,7 @@ import { checkForUpdate, getInstalledVersion, openUpdate } from './updateChecker
 import { getPanelScale, setPanelScale, PANEL_SCALE_MIN, PANEL_SCALE_MAX } from './panelLayout.js';
 import { colorpalette, canvasPosToLatLng, formatGermanDateTime, escapeHTML } from './utils.js';
 import pixelTracker from './pixelTracker.js';
+import { getCachedTileCount, isTileRefreshPaused, toggleTileRefreshPause } from './tileManager.js';
 
 let ctx = null; // { templateManager, overlay, flyTo }
 let panel = null;
@@ -46,6 +47,20 @@ function addLauncher() {
   btn.title = 'Steve Tools (Pixel Finder, neue falsche Pixel, Anzeige)';
   btn.onclick = () => toggleSteveTools();
   container.insertBefore(btn, container.firstChild);
+  updateBadge();
+}
+
+/** Freezes the template display or continues it. The state is saved and survives a reload.
+ * @since 1.6.0
+ */
+export function toggleTemplatePause() {
+  const paused = toggleTileRefreshPause(ctx.templateManager);
+  if (!paused) reloadMapTiles(); // show the current state right away
+  ctx.overlay?.handleDisplayStatus?.(paused
+    ? `⏸️ Template-Anzeige pausiert (${getCachedTileCount()} Tiles eingefroren). Fortsetzen: 🧰 → Anzeige`
+    : '▶️ Template-Anzeige läuft wieder');
+  updateBadge();
+  if (activeTab === 'display') render();
 }
 
 /** Opens/closes the panel (optionally on a given tab) */
@@ -311,7 +326,12 @@ function updateBadge() {
   const launcher = document.getElementById('bm-button-steve-tools');
   if (launcher) {
     launcher.style.boxShadow = problems ? '0 0 0 3px #ef4444' : '';
-    launcher.title = problems ? `Steve Tools: ${problems} neue Problem-Pixel` : 'Steve Tools (Pixel Finder, neue falsche Pixel, Anzeige)';
+    const paused = isTileRefreshPaused();
+    launcher.title = (problems ? `Steve Tools: ${problems} neue Problem-Pixel` : 'Steve Tools (Pixel Finder, neue falsche Pixel, Anzeige)')
+      + (paused ? ' · Template-Anzeige ist pausiert' : '');
+    // Written only when it changes: addLauncher() runs on every DOM change
+    const icon = paused ? '🧰<span class="bmst-paused">⏸</span>' : '🧰';
+    if (launcher.innerHTML !== icon) launcher.innerHTML = icon;
   }
 }
 
@@ -594,6 +614,11 @@ function renderDisplay(body) {
       </div>
     </div>
     <div class="bmst-card">
+      <b>Template-Anzeige pausieren</b>
+      <div class="bmst-hint">Friert die Templates auf der Karte ein. Das spart Leistung, wenn die Karte ruckelt. Neu gesetzte Pixel siehst du erst nach dem Fortsetzen.</div>
+      <div class="bmst-row"><button class="bmst-btn${isTileRefreshPaused() ? ' primary' : ''}" data-pause>${isTileRefreshPaused() ? '▶️ Fortsetzen' : '⏸️ Pausieren'}</button><span>${isTileRefreshPaused() ? 'Pausiert' : 'Läuft'}</span></div>
+    </div>
+    <div class="bmst-card">
       <b>Falsch platzierte Pixel im Template</b>
       <div class="bmst-hint">Pixel anderer Artworks / falscher Farbe innerhalb deines Templates abdunkeln oder ganz ausblenden.</div>
       <div class="bmst-row">
@@ -624,6 +649,7 @@ function renderDisplay(body) {
       </label>
     </div>
   `;
+  box.querySelector('[data-pause]').onclick = () => toggleTemplatePause();
   const diagOut = box.querySelector('[data-diag-out]');
   box.querySelector('[data-diag]').onclick = async () => {
     diagOut.style.display = 'block';
@@ -747,6 +773,8 @@ function injectStyles() {
     #bm-steve-tools .bmst-btn:disabled { opacity:.6; cursor:wait; }
     #bm-steve-tools .bmst-swatch { width:16px; height:16px; border-radius:3px; border:1px solid rgba(255,255,255,.35); flex-shrink:0; display:inline-block; }
     #bm-steve-tools .bmst-pill { background:#f59e0b; color:#111827; border-radius:999px; padding:1px 7px; font-weight:700; font-size:11px; }
+    #bm-button-steve-tools { position:relative; }
+    .bmst-paused { position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%; background:#f59e0b; color:#111827; font-size:11px; line-height:20px; text-align:center; }
     #bm-steve-tools .bmst-muted { color:#94a3b8; font-size:11px; }
     #bm-steve-tools .bmst-hint { color:#94a3b8; font-size:11px; line-height:1.35; }
     #bm-steve-tools .bmst-empty { color:#94a3b8; text-align:center; padding:18px; }

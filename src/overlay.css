@@ -493,11 +493,11 @@ input[type="file"][id*="template"] {
   font-weight: 500;
 }
 
-/* Template buttons container - 3x4 grid layout */
+/* Template buttons container - grid layout */
 #bm-contain-buttons-template {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: auto auto auto auto; /* 4 rows: Upload Template, Create+Manage+Pause Tiles, Color Filter+Import */
+  grid-template-rows: auto auto auto; /* Upload Template, Manage, Color Filter */
   align-items: stretch; /* all buttons same height in each row */
   gap: .25rem;
 }
@@ -526,42 +526,10 @@ div:has(> #bm-input-file-template) > button {
 
 /* Clear Storage button uses the same bm-help class - SIMPLE! */
 
-/* Row 2: Create, Manage, Pause Tiles buttons */
-#bm-button-create  { grid-row: 2; grid-column: 1; }
-#bm-button-manage  { grid-row: 2; grid-column: 2; }
-#bm-button-pause-tiles {
+/* Row 2: Manage (full width) */
+#bm-button-manage {
+  grid-column: 1 / span 3;
   grid-row: 2;
-  grid-column: 3;
-  background-color: #50a9f1 !important;
-  transition: all 0.3s ease !important;
-  font-size: 0.85rem; /* Slightly smaller text for better fit */
-  padding: .125rem .25rem; /* Reduced horizontal padding */
-}
-
-/* Row 3: Color Filter button spans all 3 columns (defined above) */
-
-#bm-button-pause-tiles:hover {
-  background-color: #f57c00 !important;
-  transform: translateY(-1px);
-}
-
-#bm-button-pause-tiles:active,
-#bm-button-pause-tiles:focus-visible {
-  background-color: #ef6c00 !important;
-}
-
-/* Pause button when paused (green state) */
-#bm-button-pause-tiles.paused {
-  background-color: #4CAF50 !important;
-}
-
-#bm-button-pause-tiles.paused:hover {
-  background-color: #45a049 !important;
-}
-
-#bm-button-pause-tiles.paused:active,
-#bm-button-pause-tiles.paused:focus-visible {
-  background-color: #3d8b40 !important;
 }
 
 /* Color Filter button special styling is already defined above in grid row 3 */
