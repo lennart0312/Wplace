@@ -1457,8 +1457,8 @@ applyDragMode(dragModeEnabled);
 apiManager.spontaneousResponseListener(overlayMain); // Reads spontaneous fetch responces
 
 observeBlack(); // Observes the black palette color
-observeOpacityButton(); // Observes and adds the Map button above opacity button
-initSteveTools({ templateManager, overlay: overlayMain, flyTo: (lat, lng, zoom) => flyToLatLng(lat, lng, zoom) }); // Steve Marble features
+observeOpacityButton(); // Adds the container of the 🧰 button
+initSteveTools({ templateManager, overlay: overlayMain, flyTo: (lat, lng, zoom) => flyToLatLng(lat, lng, zoom), errorMap: { isEnabled: getErrorMapEnabled, toggle: switchErrorMap, getCounter: getErrorMapCounter } }); // Steve Marble features
 initPanelLayout(); // Collapsible sections + panel size
 initUpdateChecker(); // Update button when a new version is published
 
@@ -1528,12 +1528,12 @@ function observeBlack() {
   observer.observe(document.body, { childList: true, subtree: true });
 }
 
-/** Observes and adds the Map button above the opacity button
+/** Adds the container of the 🧰 button to the map
  * @since 1.0.0
  */
 function observeOpacityButton() {
     const ensureButtons = () => {
-        // Check if we already added our Map button container
+        // Check if we already added our container
         let mapButtonContainer = document.querySelector('#bm-map-button-container');
         if (mapButtonContainer) return;
 
@@ -1542,7 +1542,7 @@ function observeOpacityButton() {
         // We no longer depend on it: wait until the map exists, then add our own fixed container.
         if (!document.body || !document.querySelector('#map, canvas.maplibregl-canvas')) return;
 
-        // Create a new container for the Map button positioned above the opacity button
+        // Create the container above wplace's own buttons
         mapButtonContainer = document.createElement('div');
         mapButtonContainer.id = 'bm-map-button-container';
         mapButtonContainer.className = 'fixed z-30';
@@ -1554,62 +1554,7 @@ function observeOpacityButton() {
             left: calc(env(safe-area-inset-left, 0px) + 12px);
         `;
 
-        // Create the Wrong Pixels button (above Error Map button)
-        const wrongPixelsButton = document.createElement('button');
-        wrongPixelsButton.id = 'bm-button-wrong-pixels';
-        wrongPixelsButton.innerHTML = '❌';
-        wrongPixelsButton.className = 'btn btn-lg btn-square sm:btn-xl z-30 shadow-md text-base-content/80';
-        wrongPixelsButton.title = 'View Wrong Pixels Coordinates';
-        wrongPixelsButton.onclick = function() {
-            showWrongPixelsDialog(overlayMain);
-        };
-
-        const missingPixelsButton = document.createElement('button');
-        missingPixelsButton.id = 'bm-button-missing-pixels';
-        missingPixelsButton.innerHTML = '🔍';
-        missingPixelsButton.className = 'btn btn-lg btn-square sm:btn-xl z-30 shadow-md text-base-content/80';
-        missingPixelsButton.title = 'View Missing Pixel Coordinates';
-        missingPixelsButton.onclick = function() {
-            showMissingPixelsDialog(overlayMain);
-        };
-
-        // Create the Map button
-        const mapButton = document.createElement('button');
-        mapButton.id = 'bm-button-map-positioned';
-        mapButton.innerHTML = '🗺️';
-        mapButton.className = 'btn btn-lg btn-square sm:btn-xl z-30 shadow-md text-base-content/80';
-        mapButton.title = 'Error Map View';
-
-        // Initialize button appearance based on saved state
-        styleErrorMapButton(mapButton);
-
-        // Click toggles on/off. On = every template pixel that is not right is red:
-        // wrong color (from anyone) AND not placed yet. Green = correct.
-        mapButton.onclick = function() {
-            // A paused tile refresh freezes the old tiles, so the error map could never change: resume
-            if (isTileRefreshPaused()) {
-                toggleTemplatePause();
-            }
-            import('./tileManager.js').then(tm => tm.invalidateCacheForSettingsChange?.());
-            setErrorMapIncludeMissing(true);
-            templateManager.errorMapDrawn?.clear?.(); // badge/diagnosis only count tiles drawn after this click
-            toggleErrorMapMode();
-            styleErrorMapButton(this);
-            const mode = !getErrorMapEnabled() ? 'aus' : 'an – Grün = richtig, Rot = falsch oder nicht gesetzt';
-            overlayMain.handleDisplayStatus(`Error Map ${mode}`);
-            // Diagnosis after the tiles were redrawn: what the analysis found in the loaded tiles
-            if (getErrorMapEnabled()) {
-                setTimeout(() => overlayMain.handleDisplayStatus(`Error Map ${mode}\n${errorMapDiagnosis()}`), 4000);
-            }
-        };
-
-        // Add the buttons to our container
-        mapButtonContainer.appendChild(wrongPixelsButton);
-        mapButtonContainer.appendChild(missingPixelsButton);
-        mapButtonContainer.appendChild(mapButton);
-        startErrorMapBadge(mapButton);
-
-        // Insert the Map button container directly into the body with fixed positioning
+        // steveTools.js puts its 🧰 button in here
         document.body.appendChild(mapButtonContainer);
     };
     // Run now, on DOM changes, and periodically (the map may already be fully rendered when we start)
@@ -2823,513 +2768,6 @@ function showImportDialog(instance) {
 
   // Add to page
   document.body.appendChild(overlay);
-}
-
-/** Shows wrong pixels coordinates dialog with fly-to functionality
- * @param {Object} instance - The overlay instance
- * @since 1.0.0
- */
-function showWrongPixelsDialog(instance) {
-  const wrongPixelsList = [];
-  
-  if (!templateManager || !templateManager.tileProgress || templateManager.tileProgress.size === 0) {
-    instance.handleDisplayError('No tile data available. Please load a template first!');
-    return;
-  }
-  
-  for (const [tileCoords, tileData] of templateManager.tileProgress.entries()) {
-    if (tileData.wrong > 0 && tileData.colorBreakdown) {
-      const [tileX, tileY] = tileCoords.split(',').map(Number);
-      
-      for (const [colorKey, colorStats] of Object.entries(tileData.colorBreakdown)) {
-        if (colorStats.wrong > 0 && colorStats.firstWrongPixel) {
-          wrongPixelsList.push({
-            tileX,
-            tileY,
-            colorKey,
-            wrongCount: colorStats.wrong,
-            tileCoords: `${tileX}, ${tileY}`,
-            pixelX: colorStats.firstWrongPixel[0],
-            pixelY: colorStats.firstWrongPixel[1]
-          });
-        }
-      }
-    }
-  }
-  
-  if (wrongPixelsList.length === 0) {
-    instance.handleDisplayStatus('🎉 No wrong pixels found! All pixels match the template!');
-    return;
-  }
-  
-  wrongPixelsList.sort((a, b) => b.wrongCount - a.wrongCount);
-  
-  const overlay = document.createElement('div');
-  overlay.id = 'bm-wrong-pixels-overlay';
-  overlay.style.cssText = `
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.8);
-    backdrop-filter: blur(8px);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 10000;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  `;
-  
-  const container = document.createElement('div');
-  container.style.cssText = `
-    background: #1e293b;
-    color: #f1f5f9;
-    border-radius: 20px;
-    border: 1px solid #334155;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-    backdrop-filter: blur(16px);
-    max-width: 390px;
-    width: 90%;
-    max-height: 85vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-  `;
-  
-  // Header
-  const header = document.createElement('div');
-  header.style.cssText = `
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 14px 16px 12px 16px;
-    border-bottom: 1px solid #334155;
-    background: linear-gradient(135deg, #1e293b, #293548);
-  `;
-  
-  const title = document.createElement('h3');
-  title.textContent = `Wrong Pixels (${wrongPixelsList.length} locations)`;
-  title.style.cssText = `
-    margin: 0;
-    font-size: 1.2em;
-    font-weight: 700;
-    background: linear-gradient(135deg, #f87171, #ef4444);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  `;
-  
-  const closeBtn = document.createElement('button');
-  closeBtn.textContent = '×';
-  closeBtn.className = 'bm-close-btn';
-  closeBtn.style.cssText = `
-    background: none;
-    border: none;
-    color: #94a3b8;
-    font-size: 20px;
-    cursor: pointer;
-    padding: 0;
-    width: 26px;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-  `;
-  closeBtn.onclick = () => document.body.removeChild(overlay);
-  
-  header.appendChild(title);
-  header.appendChild(closeBtn);
-  
-  const content = document.createElement('div');
-  content.style.cssText = `
-    padding: 14px 16px;
-    overflow-y: auto;
-    flex: 1;
-  `;
-  
-  const pixelsList = document.createElement('div');
-  pixelsList.style.cssText = `
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  `;
-  
-  const loadingDiv = document.createElement('div');
-  loadingDiv.style.cssText = `
-    text-align: center;
-    padding: 40px;
-    color: #94a3b8;
-    font-size: 14px;
-  `;
-  loadingDiv.textContent = 'Loading wrong pixels...';
-  pixelsList.appendChild(loadingDiv);
-  
-  content.appendChild(pixelsList);
-  container.appendChild(header);
-  container.appendChild(content);
-  overlay.appendChild(container);
-  
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) {
-      document.body.removeChild(overlay);
-    }
-  });
-  
-  document.body.appendChild(overlay);
-  
-  requestAnimationFrame(() => {
-    pixelsList.innerHTML = '';
-    
-    wrongPixelsList.forEach((wrongPixel, index) => {
-      const pixelItem = document.createElement('div');
-      pixelItem.style.cssText = `
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 8px 10px;
-        background: #334155;
-        border-radius: 6px;
-        border: 1px solid #475569;
-        gap: 8px;
-      `;
-      
-      // Color swatch
-      const [r, g, b] = wrongPixel.colorKey.split(',').map(Number);
-      const swatch = document.createElement('div');
-      swatch.style.cssText = `
-        width: 16px;
-        height: 16px;
-        border-radius: 3px;
-        background: rgb(${r}, ${g}, ${b});
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        flex-shrink: 0;
-      `;
-      
-      // Info section
-      const info = document.createElement('div');
-      info.style.cssText = 'flex: 1; min-width: 0;';
-      info.innerHTML = `
-        <div style="font-weight: 600; color: #f1f5f9; margin-bottom: -5px; font-size: 0.9em;">
-          Tile ${wrongPixel.tileX}, ${wrongPixel.tileY}
-        </div>
-        <div style="font-size: 0.8em; color: #94a3b8;">
-          ${wrongPixel.wrongCount} wrong pixel${wrongPixel.wrongCount > 1 ? 's' : ''} • RGB(${r}, ${g}, ${b})
-        </div>
-      `;
-      
-      // Fly button
-      const flyBtn = document.createElement('button');
-      flyBtn.innerHTML = icons.pinIcon;
-      flyBtn.title = 'Fly to this tile';
-      flyBtn.style.cssText = `
-        padding: 6px;
-        border: none;
-        border-radius: 6px;
-        cursor: pointer;
-        min-width: 32px;
-        height: 32px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: linear-gradient(135deg, #3b82f6, #2563eb);
-        color: white;
-        flex-shrink: 0;
-      `;
-      
-      flyBtn.onclick = () => {
-        const pX = wrongPixel.pixelX;
-        const pY = wrongPixel.pixelY;
-        const coordinates = [wrongPixel.tileX, wrongPixel.tileY, pX, pY];
-        
-        const coordTxInput = document.querySelector('#bm-input-tx');
-        const coordTyInput = document.querySelector('#bm-input-ty');
-        const coordPxInput = document.querySelector('#bm-input-px');
-        const coordPyInput = document.querySelector('#bm-input-py');
-        
-        if (coordTxInput) coordTxInput.value = wrongPixel.tileX;
-        if (coordTyInput) coordTyInput.value = wrongPixel.tileY;
-        if (coordPxInput) coordPxInput.value = pX;
-        if (coordPyInput) coordPyInput.value = pY;
-        
-        const latLng = canvasPosToLatLng(coordinates);
-        
-        if (latLng) {
-          const navigationMethod = Settings.getNavigationMethod();
-          const zoom = 19.5;
-          
-          if (navigationMethod === 'openurl') {
-            const url = `https://wplace.live/?lat=${latLng.lat}&lng=${latLng.lng}&zoom=${zoom}`;
-            window.location.href = url;
-          } else {
-            flyToLatLng(latLng.lat, latLng.lng, zoom);
-          }
-          
-          document.body.removeChild(overlay);
-          instance.handleDisplayStatus(`🧭 ${navigationMethod === 'openurl' ? 'Navigating' : 'Flying'} to wrong pixel at Tile ${wrongPixel.tileX},${wrongPixel.tileY} (${pX}, ${pY})!`);
-        } else {
-          instance.handleDisplayError('❌ Unable to convert coordinates!');
-        }
-      };
-      
-      pixelItem.appendChild(swatch);
-      pixelItem.appendChild(info);
-      pixelItem.appendChild(flyBtn);
-      pixelsList.appendChild(pixelItem);
-    });
-  });
-}
-
-/** Shows missing pixels coordinates dialog with fly-to functionality
- * @param {Object} instance - The overlay instance
- * @since 1.0.0
- */
-function showMissingPixelsDialog(instance) {
-  const missingPixelsList = [];
-
-  if (!templateManager || !templateManager.tileProgress || templateManager.tileProgress.size === 0) {
-    instance.handleDisplayError('No tile data available. Please load a template first!');
-    return;
-  }
-
-  for (const [tileCoords, tileData] of templateManager.tileProgress.entries()) {
-    if (tileData.missing > 0 && tileData.colorBreakdown) {
-      const [tileX, tileY] = tileCoords.split(',').map(Number);
-
-      for (const [colorKey, colorStats] of Object.entries(tileData.colorBreakdown)) {
-        if (colorStats.missing > 0 && colorStats.firstMissingPixel) {
-          missingPixelsList.push({
-            tileX,
-            tileY,
-            colorKey,
-            missingCount: colorStats.missing,
-            tileCoords: `${tileX}, ${tileY}`,
-            pixelX: colorStats.firstMissingPixel[0],
-            pixelY: colorStats.firstMissingPixel[1]
-          });
-        }
-      }
-    }
-  }
-
-  if (missingPixelsList.length === 0) {
-    instance.handleDisplayStatus('🎉 No missing pixels found! All required pixels are painted or wrong.');
-    return;
-  }
-
-  missingPixelsList.sort((a, b) => b.missingCount - a.missingCount);
-
-  const overlay = document.createElement('div');
-  overlay.id = 'bm-missing-pixels-overlay';
-  overlay.style.cssText = `
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.8);
-    backdrop-filter: blur(8px);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 10000;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  `;
-
-  const container = document.createElement('div');
-  container.style.cssText = `
-    background: #1e293b;
-    color: #f1f5f9;
-    border-radius: 20px;
-    border: 1px solid #334155;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-    backdrop-filter: blur(16px);
-    max-width: 390px;
-    width: 90%;
-    max-height: 85vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-  `;
-
-  const header = document.createElement('div');
-  header.style.cssText = `
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 14px 16px 12px 16px;
-    border-bottom: 1px solid #334155;
-    background: linear-gradient(135deg, #1e293b, #293548);
-  `;
-
-  const title = document.createElement('h3');
-  title.textContent = `Missing Pixels (${missingPixelsList.length} locations)`;
-  title.style.cssText = `
-    margin: 0;
-    font-size: 1.2em;
-    font-weight: 700;
-    background: linear-gradient(135deg, #38bdf8, #0ea5e9);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  `;
-
-  const closeBtn = document.createElement('button');
-  closeBtn.textContent = '×';
-  closeBtn.className = 'bm-close-btn';
-  closeBtn.style.cssText = `
-    background: none;
-    border: none;
-    color: #94a3b8;
-    font-size: 20px;
-    cursor: pointer;
-    padding: 0;
-    width: 26px;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-  `;
-  closeBtn.onclick = () => document.body.removeChild(overlay);
-
-  header.appendChild(title);
-  header.appendChild(closeBtn);
-
-  const content = document.createElement('div');
-  content.style.cssText = `
-    padding: 14px 16px;
-    overflow-y: auto;
-    flex: 1;
-  `;
-
-  const pixelsList = document.createElement('div');
-  pixelsList.style.cssText = `
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  `;
-
-  const loadingDiv = document.createElement('div');
-  loadingDiv.style.cssText = `
-    text-align: center;
-    padding: 40px;
-    color: #94a3b8;
-    font-size: 14px;
-  `;
-  loadingDiv.textContent = 'Loading missing pixels...';
-  pixelsList.appendChild(loadingDiv);
-
-  content.appendChild(pixelsList);
-  container.appendChild(header);
-  container.appendChild(content);
-  overlay.appendChild(container);
-
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) {
-      document.body.removeChild(overlay);
-    }
-  });
-
-  document.body.appendChild(overlay);
-
-  requestAnimationFrame(() => {
-    pixelsList.innerHTML = '';
-
-    missingPixelsList.forEach((missingPixel) => {
-      const pixelItem = document.createElement('div');
-      pixelItem.style.cssText = `
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 8px 10px;
-        background: #334155;
-        border-radius: 6px;
-        border: 1px solid #475569;
-        gap: 8px;
-      `;
-
-      const [r, g, b] = missingPixel.colorKey.split(',').map(Number);
-      const swatch = document.createElement('div');
-      swatch.style.cssText = `
-        width: 16px;
-        height: 16px;
-        border-radius: 3px;
-        background: rgb(${r}, ${g}, ${b});
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        flex-shrink: 0;
-      `;
-
-      const info = document.createElement('div');
-      info.style.cssText = 'flex: 1; min-width: 0;';
-      info.innerHTML = `
-        <div style="font-weight: 600; color: #f1f5f9; margin-bottom: -5px; font-size: 0.9em;">
-          Tile ${missingPixel.tileX}, ${missingPixel.tileY}
-        </div>
-        <div style="font-size: 0.8em; color: #94a3b8;">
-          ${missingPixel.missingCount} missing pixel${missingPixel.missingCount > 1 ? 's' : ''} • RGB(${r}, ${g}, ${b})
-        </div>
-      `;
-
-      const flyBtn = document.createElement('button');
-      flyBtn.innerHTML = icons.pinIcon;
-      flyBtn.title = 'Fly to this tile';
-      flyBtn.style.cssText = `
-        padding: 6px;
-        border: none;
-        border-radius: 6px;
-        cursor: pointer;
-        min-width: 32px;
-        height: 32px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: linear-gradient(135deg, #3b82f6, #2563eb);
-        color: white;
-        flex-shrink: 0;
-      `;
-
-      flyBtn.onclick = () => {
-        const pX = missingPixel.pixelX;
-        const pY = missingPixel.pixelY;
-        const coordTxInput = document.querySelector('#bm-input-tx');
-        const coordTyInput = document.querySelector('#bm-input-ty');
-        const coordPxInput = document.querySelector('#bm-input-px');
-        const coordPyInput = document.querySelector('#bm-input-py');
-
-        if (coordTxInput) coordTxInput.value = missingPixel.tileX;
-        if (coordTyInput) coordTyInput.value = missingPixel.tileY;
-        if (coordPxInput) coordPxInput.value = pX;
-        if (coordPyInput) coordPyInput.value = pY;
-
-        const latLng = canvasPosToLatLng([missingPixel.tileX, missingPixel.tileY, pX, pY]);
-        if (latLng) {
-          const navigationMethod = Settings.getNavigationMethod();
-          const zoom = 19.5;
-
-          if (navigationMethod === 'openurl') {
-            const url = `https://wplace.live/?lat=${latLng.lat}&lng=${latLng.lng}&zoom=${zoom}`;
-            window.location.href = url;
-          } else {
-            flyToLatLng(latLng.lat, latLng.lng, zoom);
-          }
-
-          document.body.removeChild(overlay);
-          instance.handleDisplayStatus(`🧭 ${navigationMethod === 'openurl' ? 'Navigating' : 'Flying'} to missing pixel at Tile ${missingPixel.tileX},${missingPixel.tileY} (${pX}, ${pY})!`);
-        } else {
-          instance.handleDisplayError('❌ Unable to convert coordinates!');
-        }
-      };
-
-      pixelItem.appendChild(swatch);
-      pixelItem.appendChild(info);
-      pixelItem.appendChild(flyBtn);
-      pixelsList.appendChild(pixelItem);
-    });
-  });
 }
 
 /** Shows a comprehensive template management dialog
@@ -8915,30 +8353,14 @@ function setErrorMapIncludeMissing(enabled) {
   templateManager.showUnpaintedAsWrong = !!enabled;
 }
 
-/** Live counter next to the error map button (only while the error map is on):
- * what the error map drew in the tiles since it was switched on, plus the script version.
+/** Live counter: what the error map drew in the tiles since it was switched on
  * @since 1.2.2 (Steve Marble) */
-function startErrorMapBadge(mapButton) {
-  if (document.getElementById('bm-errormap-badge')) return;
-  const badge = document.createElement('div');
-  badge.id = 'bm-errormap-badge';
-  badge.style.cssText = 'position:fixed;z-index:9999;padding:3px 7px;border-radius:8px;background:rgba(15,23,42,.88);color:#fff;font:600 11px/1.3 system-ui,sans-serif;pointer-events:none;white-space:nowrap;display:none';
-  document.body.appendChild(badge);
-  const update = () => {
-    if (!document.body.contains(mapButton)) { mapButton = document.querySelector('#bm-button-map-positioned') || mapButton; }
-    if (!getErrorMapEnabled() || !document.body.contains(mapButton)) { badge.style.display = 'none'; return; }
-    let green = 0, red = 0, redEmpty = 0, tiles = 0;
-    for (const d of templateManager.errorMapDrawn?.values?.() || []) {
-      tiles++; green += d.green; red += d.red; redEmpty += d.redEmpty;
-    }
-    const r = mapButton.getBoundingClientRect();
-    badge.style.left = `${Math.round(r.right + 6)}px`;
-    badge.style.top = `${Math.round(r.top + r.height / 2 - 10)}px`;
-    badge.textContent = `🟩 ${green} · 🟥 ${red + redEmpty} (${red} falsch, ${redEmpty} leer) · ${tiles} Tiles · v${version}`;
-    badge.style.display = 'block';
-  };
-  update();
-  setInterval(update, 1000);
+function getErrorMapCounter() {
+  let green = 0, red = 0, redEmpty = 0, tiles = 0;
+  for (const d of templateManager.errorMapDrawn?.values?.() || []) {
+    tiles++; green += d.green; red += d.red; redEmpty += d.redEmpty;
+  }
+  return `🟩 ${green} · 🟥 ${red + redEmpty} (${red} falsch, ${redEmpty} leer) · ${tiles} Tiles`;
 }
 
 /** Short summary of the analysed tiles (shown when the error map is switched on) */
@@ -8968,17 +8390,21 @@ function refreshErrorMapTiles() {
   }, 50);
 }
 
-/** Colors the 🗺️ button according to the current error map mode */
-function styleErrorMapButton(button) {
-  if (!button) return;
-  if (!getErrorMapEnabled()) {
-    button.style.background = '';
-    button.style.color = '';
-    button.title = 'Error Map: aus (klicken = falsche Pixel rot)';
-  } else {
-    button.style.background = 'linear-gradient(135deg, #10b981 0%, #10b981 50%, #ef4444 50%, #ef4444 100%)';
-    button.style.color = 'white';
-    button.title = 'Error Map an: Grün = richtig, Rot = falsch oder nicht gesetzt (klicken = aus)';
+/** Switches the error map on/off (button in the Steve Tools panel). On = every template pixel that is
+ * not right is red: wrong color (from anyone) AND not placed yet. Green = correct.
+ */
+function switchErrorMap() {
+  // A paused tile refresh freezes the old tiles, so the error map could never change: resume
+  if (isTileRefreshPaused()) toggleTemplatePause();
+  import('./tileManager.js').then(tm => tm.invalidateCacheForSettingsChange?.());
+  setErrorMapIncludeMissing(true);
+  templateManager.errorMapDrawn?.clear?.(); // counter/diagnosis only count tiles drawn after this click
+  toggleErrorMapMode();
+  const mode = !getErrorMapEnabled() ? 'aus' : 'an – Grün = richtig, Rot = falsch oder nicht gesetzt';
+  overlayMain.handleDisplayStatus(`Error Map ${mode}`);
+  // Diagnosis after the tiles were redrawn: what the analysis found in the loaded tiles
+  if (getErrorMapEnabled()) {
+    setTimeout(() => { if (getErrorMapEnabled()) overlayMain.handleDisplayStatus(`Error Map ${mode}\n${errorMapDiagnosis()}`); }, 4000);
   }
 }
 
