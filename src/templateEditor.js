@@ -37,10 +37,16 @@ function loadSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }; } catch (_) { return { ...DEFAULTS }; }
 }
 
-/** Is the map available? Without it pictures can only be placed by coordinates. */
-export function canPlaceOnMap() {
-  const map = getMap();
-  return !!map && typeof map['project'] === 'function' && typeof map['unproject'] === 'function';
+/** Looks for the map (up to 2 seconds). Without it pictures can only be placed by coordinates.
+ * @returns {Promise<boolean>}
+ */
+export async function findMap() {
+  const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  for (let i = 0; i < 20; i++) {
+    try { if (page['__steveFindMap']()) return true; } catch (_) {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return false;
 }
 
 /** Opens the editor for a picture.
