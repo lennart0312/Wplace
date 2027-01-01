@@ -608,3 +608,62 @@ div:has(> #bm-input-file-template) > button {
 #bm-overlay button#bm-button-disable:focus-visible {
   background-color: #b62525;
 }
+
+/* Finish estimate row: same blue as the overlay buttons */
+#bm-overlay #bm-eta-players,
+#bm-overlay #bm-eta-target,
+#bm-overlay #bm-eta-flag {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 .375rem;
+  border: 1px solid #2190ED;
+  border-radius: .25rem;
+  background-color: #2190ED;
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1;
+  transition: background-color 0.25s;
+}
+
+#bm-overlay #bm-eta-players {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+#bm-eta-players option {
+  background-color: #1e293b;
+  color: #f1f5f9;
+}
+
+#bm-overlay #bm-eta-target {
+  flex: none;
+  width: 42px;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+#bm-overlay #bm-eta-flag {
+  flex: none;
+  margin-left: auto;
+  cursor: pointer;
+}
+
+/* Bonus switched off: outline only */
+#bm-overlay #bm-eta-flag[aria-pressed="false"] {
+  background-color: transparent;
+  color: #94a3b8;
+}
+
+#bm-overlay #bm-eta-players:hover,
+#bm-overlay #bm-eta-target:hover,
+#bm-overlay #bm-eta-flag[aria-pressed="true"]:hover {
+  background-color: #3b9def;
+}
+
+#bm-overlay #bm-eta-flag[aria-pressed="false"]:hover {
+  background-color: rgba(33, 144, 237, 0.25);
+}
