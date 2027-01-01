@@ -7,7 +7,7 @@
  * @since 1.4.0 (Steve Marble)
  */
 
-import { convertToPalette, createMatcher, enhanceDetails, getPaletteIndexes, inspectPixels } from './colorConverter.js';
+import { convertToPalette, createMatcher, getPaletteIndexes, inspectPixels } from './colorConverter.js';
 import { reloadMapTiles } from './steveTools.js';
 
 const WORLD = 2048000; // pixels of the whole canvas per side (2048 tiles with 1000 pixels)
@@ -68,7 +68,7 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
   const ratio = source.width / source.height;
   const box = { x: 0, y: 0, w: source.width, h: source.height }; // in canvas pixels
   let smooth = !source.pixelArt;
-  let detail = 0; // 0-2, not saved: finished pixel pictures must stay as they are
+  let asIs = source.finished; // finished picture: taken over 1:1, no scaling and no color change
   let locked = true; // keep the aspect ratio
   let fixed = false; // drag the map instead of the picture
   let closed = false;
@@ -98,13 +98,14 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
         <button data-fix></button>
         <button data-center title="Bild in die Mitte des Bildschirms holen">🎯 Herholen</button>
       </div>
-      <label class="steve-te-title">Größe</label>
-      <div class="steve-te-row">
+      <div class="steve-te-note"><span data-note></span><button data-mode></button></div>
+      <label class="steve-te-title steve-te-adjust">Größe</label>
+      <div class="steve-te-row steve-te-adjust">
         <input type="number" data-w min="1" step="1" title="Breite in Pixeln"> ×
         <input type="number" data-h min="1" step="1" title="Höhe in Pixeln">
         <button data-lock></button>
       </div>
-      <div class="steve-te-row">
+      <div class="steve-te-row steve-te-adjust">
         <button data-size="original" title="${source.width} × ${source.height}">Original</button>
         <button data-size="half">½</button>
         <button data-size="double">×2</button>
@@ -116,8 +117,8 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
         <input type="number" data-pos="2" min="0" max="999"><input type="number" data-pos="3" min="0" max="999">
         <button data-pick title="Auf den zuletzt angeklickten Pixel setzen">📍</button>
       </div>
-      <label class="steve-te-title">Farben</label>
-      <div class="steve-te-grid">
+      <label class="steve-te-title steve-te-adjust">Farben</label>
+      <div class="steve-te-grid steve-te-adjust">
         <span>Palette</span>
         <select data-set="palette">
           <option value="all">Alle Farben</option>
@@ -135,12 +136,12 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
           <option value="1">Weich (Fotos)</option>
           <option value="0">Scharf (Pixel-Art)</option>
         </select>
-        <span>Details</span>
-        <input type="range" data-detail min="0" max="200" step="25" value="0" title="Hebt Kanten und feine Details hervor, bevor die Farben angepasst werden">
+      </div>
+      <label class="steve-te-check steve-te-adjust" title="Mischt benachbarte Pixel für weichere Farbübergänge"><input type="checkbox" data-dither> Dithering</label>
+      <div class="steve-te-grid">
         <span>Deckkraft</span>
         <input type="range" data-opacity min="10" max="100" step="5">
       </div>
-      <label class="steve-te-check" title="Mischt benachbarte Pixel für weichere Farbübergänge"><input type="checkbox" data-dither> Dithering</label>
       <div class="steve-te-stats" data-stats></div>
       <div class="steve-te-row">
         <button data-close>Abbrechen</button>
@@ -193,7 +194,8 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
     return [Math.max(1, Math.floor(w * s + 1e-6)), Math.max(1, Math.floor(h * s + 1e-6))];
   }
   function setBox(next) {
-    const [w, h] = limit(Math.max(1, Math.round(next.w ?? box.w)), Math.max(1, Math.round(next.h ?? box.h)));
+    const [w, h] = asIs ? [source.width, source.height]
+      : limit(Math.max(1, Math.round(next.w ?? box.w)), Math.max(1, Math.round(next.h ?? box.h)));
     const resized = w !== box.w || h !== box.h;
     box.w = w; box.h = h;
     box.x = clamp(Math.round(next.x ?? box.x), 0, WORLD - w);
@@ -220,6 +222,14 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
     $('[data-lock]').title = locked ? 'Seitenverhältnis gesperrt' : 'Seitenverhältnis frei';
     layer.classList.toggle('steve-te-fixed', fixed);
     layer.classList.toggle('steve-te-locked', locked);
+    layer.classList.toggle('steve-te-as-is', asIs);
+    panel.classList.toggle('steve-te-as-is', asIs);
+    $('[data-note]').textContent = asIs ? `✅ Fertiges Bild erkannt: ${source.width} × ${source.height}, wird 1:1 übernommen. Größe und Farben bleiben genau so.`
+      : source.finished ? 'Das fertige Bild wird jetzt nach deinen Einstellungen angepasst.'
+      : source.exact ? `Das Bild ist zu groß für eine 1:1-Übernahme (höchstens ${MAX_SIDE} Pixel pro Seite und ${MAX_AREA / 1e6} Mio. insgesamt).`
+      : 'Das Bild enthält Farben, die es in wplace nicht gibt, und wird deshalb umgerechnet.';
+    $('[data-mode]').textContent = asIs ? 'Trotzdem anpassen' : 'Zurück zu 1:1';
+    $('[data-mode]').style.display = source.finished ? '' : 'none';
   }
 
   // ---- conversion ----
@@ -234,18 +244,19 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
     clearTimeout(timer);
     const id = ++run;
     pending = (async () => {
-      const key = `${settings['palette']},${settings['metric']}`;
+      // Finished pictures always use all colors, so every color finds itself and nothing changes
+      const palette = asIs ? 'all' : settings['palette'], metric = asIs ? 'lab' : settings['metric'];
+      const key = `${palette},${metric}`;
       if (key !== matcherKey) {
-        matcher = createMatcher(getPaletteIndexes(settings['palette'], extraColorsBitmap), settings['metric']);
+        matcher = createMatcher(getPaletteIndexes(palette, extraColorsBitmap), metric);
         matcherKey = key;
       }
       const { w, h } = box;
-      const picture = resample(source.canvas, w, h, smooth);
+      const picture = asIs ? source.canvas : resample(source.canvas, w, h, smooth);
       const context = picture.getContext('2d', { willReadFrequently: true });
       const image = context.getImageData(0, 0, w, h);
       const cancelled = () => closed || id !== run;
-      if (!await enhanceDetails(image.data, w, h, detail, cancelled)) return;
-      const stats = await convertToPalette(image.data, w, h, matcher, settings['dithering'], cancelled);
+      const stats = await convertToPalette(image.data, w, h, matcher, !asIs && settings['dithering'], cancelled);
       if (!stats || closed || id !== run) return;
       canvas.width = w;
       canvas.height = h;
@@ -353,7 +364,12 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
   });
   $('[data-smooth]').value = smooth ? '1' : '0';
   $('[data-smooth]').onchange = (e) => { smooth = e.target.value === '1'; scheduleConversion(); };
-  $('[data-detail]').oninput = (e) => { detail = Number(e.target.value) / 100; scheduleConversion(); };
+  $('[data-mode]').onclick = () => {
+    asIs = !asIs;
+    syncButtons();
+    resizeAroundCenter(source.width, source.height);
+    scheduleConversion();
+  };
   $('[data-dither]').checked = settings['dithering'];
   $('[data-dither]').onchange = (e) => { settings['dithering'] = e.target.checked; save(); scheduleConversion(); };
   const applyOpacity = () => { canvas.style.opacity = settings['opacity'] / 100; };
@@ -423,7 +439,17 @@ export async function openTemplateEditor({ file, coords, extraColorsBitmap, getS
 
 /** Loads the picture and finds out what kind it is */
 async function readPicture(file) {
-  const bitmap = await createImageBitmap(file);
+  // First with the raw numbers of the file: an embedded color profile must not shift the colors of a finished picture
+  let picture = null;
+  try { picture = await decodePicture(file, { 'colorSpaceConversion': 'none' }); } catch (_) {}
+  if (!picture?.exact) picture = await decodePicture(file);
+  const { width, height } = picture;
+  picture.finished = picture.exact && width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA;
+  return picture;
+}
+
+async function decodePicture(file, options) {
+  const bitmap = await createImageBitmap(file, options);
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
@@ -485,7 +511,7 @@ function injectStyles() {
     .steve-te-handle[data-handle="ne"], .steve-te-handle[data-handle="sw"] { cursor:nesw-resize; }
     .steve-te-handle[data-handle="n"], .steve-te-handle[data-handle="s"] { cursor:ns-resize; }
     .steve-te-handle[data-handle="e"], .steve-te-handle[data-handle="w"] { cursor:ew-resize; }
-    .steve-te-locked .steve-te-handle:is([data-handle="n"],[data-handle="e"],[data-handle="s"],[data-handle="w"]), .steve-te-fixed .steve-te-handle { display:none; }
+    .steve-te-locked .steve-te-handle:is([data-handle="n"],[data-handle="e"],[data-handle="s"],[data-handle="w"]), .steve-te-fixed .steve-te-handle, .steve-te-as-is .steve-te-handle { display:none; }
     .steve-te-fixed .steve-te-picture, .steve-te-busy .steve-te-picture, .steve-te-busy .steve-te-handle { pointer-events:none; }
     #steve-te-panel { position:fixed; left:60px; top:70px; width:290px; max-width:calc(100vw - 16px); max-height:calc(100vh - 90px); z-index:10002; display:flex; flex-direction:column;
       background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:14px; box-shadow:0 20px 40px rgba(0,0,0,.55);
@@ -497,6 +523,9 @@ function injectStyles() {
     #steve-te-panel .steve-te-grid { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:6px 8px; }
     #steve-te-panel .steve-te-title { color:#94a3b8; font-size:11px; margin-bottom:-4px; }
     #steve-te-panel .steve-te-check { display:flex; align-items:center; gap:6px; cursor:pointer; }
+    #steve-te-panel.steve-te-as-is .steve-te-adjust { display:none; }
+    #steve-te-panel .steve-te-note { display:flex; flex-direction:column; gap:6px; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px; color:#cbd5e1; font-size:12px; line-height:1.4; }
+    #steve-te-panel.steve-te-as-is .steve-te-note { border-color:#16a34a; }
     #steve-te-panel .steve-te-stats { color:#cbd5e1; font-size:12px; min-height:16px; }
     #steve-te-panel input:not([type=range]):not([type=checkbox]), #steve-te-panel select { background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px; padding:4px 6px; min-width:0; width:100%; box-sizing:border-box; font-size:12px; }
     #steve-te-panel input[type=range] { width:100%; }
