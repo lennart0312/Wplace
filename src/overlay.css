@@ -9,7 +9,6 @@
   border-radius: 16px;
   border: 1px solid #334155;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(16px);
   z-index: 9000;
   transition: all 0.3s ease, transform 0s;
   max-width: 320px;
@@ -318,24 +317,41 @@ input[type="file"][id*="template"] {
 
 /* Color filter button special styling - now integrated in grid */
 #bm-button-color-filter {
-  background: linear-gradient(45deg, #475569, #6366f1, #8b5cf6, #3b82f6, #64748b, #475569);
-  background-size: 300% 300%;
-  animation: colorShift 3s ease-in-out infinite;
+  background: none;
   font-weight: bold;
   position: relative;
+  isolation: isolate;
   overflow: hidden;
   width: 100%;
 }
 
+/* The moving colors: a layer 3x the size of the button that only gets shifted. The graphics card does that
+   alone. Animating background-position painted the button again in every single frame. */
+#bm-button-color-filter::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  top: -100%;
+  width: 300%;
+  height: 300%;
+  background: linear-gradient(45deg, #475569, #6366f1, #8b5cf6, #3b82f6, #64748b, #475569);
+  animation: colorShift 3s ease-in-out infinite;
+  pointer-events: none;
+}
+
 #bm-button-color-filter:hover, #bm-button-color-filter:focus-visible {
-  animation-duration: 1s;
   transform: scale(1.05);
 }
 
+#bm-button-color-filter:hover::before, #bm-button-color-filter:focus-visible::before {
+  animation-duration: 1s;
+}
+
 @keyframes colorShift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+  0% { transform: translateX(0); }
+  50% { transform: translateX(-66.6667%); }
+  100% { transform: translateX(0); }
 }
 
 /* Color filter overlay styles */

@@ -2,6 +2,7 @@ import Template from "./Template.js";
 import { base64ToUint8, uint8ToBase64, numberToEncoded, debugLog, encodePngFast } from "./utils.js";
 import { clearFrozenTileCache } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
+import { isPngWorkerReady, encodeInWorker } from "./pngWorker.js";
 const pixelTrackerSeason = () => pixelTracker.season || 0;
 
 /** Turns a Set of "r,g,b" strings into a Set of packed numbers (r | g<<8 | b<<16)
@@ -253,7 +254,28 @@ export default class TemplateManager {
    * Tries TamperMonkey first, falls back to localStorage if that fails.
    * @since 0.72.7
    */
-  async #storeTemplates() {
+  #storeTemplates() {
+    // Every save writes ALL templates (several MB). Calls that arrive while one is running
+    // ("Enable All", quick color changes) share the next one, which writes the latest state.
+    if (this.nextStore) return this.nextStore;
+    if (this.runningStore) {
+      const next = this.runningStore.catch(() => {}).then(() => {
+        this.nextStore = null;
+        return this.#startStore();
+      });
+      this.nextStore = next;
+      return next;
+    }
+    return this.#startStore();
+  }
+
+  #startStore() {
+    const run = this.#writeTemplates().finally(() => { if (this.runningStore === run) this.runningStore = null; });
+    this.runningStore = run;
+    return run;
+  }
+
+  async #writeTemplates() {
     if (!this.templatesJSON) {
       console.error('❌ Cannot store templates: this.templatesJSON is null/undefined');
       return;
@@ -442,6 +464,13 @@ export default class TemplateManager {
    * @since 0.65.77
    */
   async drawTemplateOnTile(tileBlob, tileCoords) {
+    return this.drawTileUncached(tileBlob, tileCoords);
+  }
+
+  /** The drawing itself. tileManager.js wraps drawTemplateOnTile() with its cache, this one never changes.
+   * @since 1.11.0
+   */
+  async drawTileUncached(tileBlob, tileCoords) {
 
     // Returns early if no templates should be drawn
     if (!this.templatesShouldBeDrawn) {return tileBlob;}
@@ -679,9 +708,8 @@ export default class TemplateManager {
     for (const [v, cb] of byColor) colorBreakdown[`${v & 255},${(v >> 8) & 255},${(v >> 16) & 255}`] = cb;
 
     // ==================== DRAW THE (OPTIONALLY DIMMED) TILE ====================
-    const canvas = document.createElement('canvas');
-    canvas.width = drawSize;
-    canvas.height = drawSize;
+    const useWorker = isPngWorkerReady();
+    const canvas = useWorker ? new OffscreenCanvas(drawSize, drawSize) : Object.assign(document.createElement('canvas'), { width: drawSize, height: drawSize });
     const context = canvas.getContext('2d');
     context.imageSmoothingEnabled = false; // Nearest neighbor
 
@@ -786,6 +814,15 @@ export default class TemplateManager {
       // What the error map really drew per tile (shown as diagnosis when toggling the error map)
       if (!this.errorMapDrawn) this.errorMapDrawn = new Map();
       this.errorMapDrawn.set(tileCoords, drawn);
+    }
+
+    if (useWorker) {
+      try {
+        return await encodeInWorker(canvas);
+      } catch (error) {
+        console.warn('Steve Marble: PNG worker failed, drawing the tile again without it', error);
+        return this.drawTileUncached(tileBlob, [tileXNum, tileYNum]);
+      }
     }
 
     // Use compatible blob conversion
@@ -1159,6 +1196,7 @@ export default class TemplateManager {
 
   /** Imports the JSON object, and appends it to any JSON object already loaded
    * @param {string} json - The JSON string to parse
+   * @returns {Promise<void>|undefined} done when the templates can be drawn
    */
   importJSON(json) {
 
@@ -1170,7 +1208,7 @@ export default class TemplateManager {
     const validWhoami = ['SteveMarble', 'SkirkMarble', 'BlueMarble', this.name?.replace(' ', '')].filter(Boolean);
     if (validWhoami.includes(json?.whoami)) {
       debugLog('Calling #parseBlueMarble...');
-      this.#parseBlueMarble(json); // ...parse the template object as Blue Marble
+      return this.#parseBlueMarble(json); // ...parse the template object as Blue Marble
     } else {
       console.warn('❌ Not a valid BlueMarble JSON:', {
         whoami: json?.whoami,
@@ -1967,39 +2005,18 @@ export default class TemplateManager {
     
     try {
       // Analyze each tile bitmap to count colors (like Storage fork)
-      for (const [tileKey, tileBitmap] of Object.entries(template.chunked || {})) {
-        const tempCanvas = document.createElement('canvas');
-        tempCanvas.width = tileBitmap.width;
-        tempCanvas.height = tileBitmap.height;
-        const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
-        tempCtx.imageSmoothingEnabled = false;
-        tempCtx.drawImage(tileBitmap, 0, 0);
-        const imageData = tempCtx.getImageData(0, 0, tileBitmap.width, tileBitmap.height);
-        const data = imageData.data;
-        
-        // Count center pixels only (like Storage fork)
-        for (let y = 0; y < tileBitmap.height; y++) {
-          for (let x = 0; x < tileBitmap.width; x++) {
-            // Only count center pixels of 3x3 blocks
-            if ((x % this.drawMult) !== 1 || (y % this.drawMult) !== 1) { continue; }
-            
-            const idx = (y * tileBitmap.width + x) * 4;
-            const r = data[idx];
-            const g = data[idx + 1];
-            const b = data[idx + 2];
-            const a = data[idx + 3];
-            
-            // Ignore transparent and semi-transparent
-            if (a < 64) { continue; }
-            // Ignore #deface explicitly
-            if (r === 222 && g === 250 && b === 206) { continue; }
-            
-            const colorKey = `${r},${g},${b}`;
-            if (!colorPalette[colorKey]) {
-              colorPalette[colorKey] = { count: 0, enabled: true };
-            }
-            colorPalette[colorKey].count++;
+      for (const tileBitmap of Object.values(template.chunked || {})) {
+        const counts = new Map(); // packed color -> pixels
+        for (const color of this.getTemplateCells(tileBitmap).rgb) {
+          if (color < 0) continue; // transparent or #deface
+          counts.set(color, (counts.get(color) || 0) + 1);
+        }
+        for (const [color, count] of counts) {
+          const colorKey = `${color & 255},${(color >> 8) & 255},${(color >> 16) & 255}`;
+          if (!colorPalette[colorKey]) {
+            colorPalette[colorKey] = { count: 0, enabled: true };
           }
+          colorPalette[colorKey].count += count;
         }
       }
       
