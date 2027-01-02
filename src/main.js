@@ -450,6 +450,7 @@ overlayMain.setApiManager(apiManager); // Sets the API manager
 templateManager.loadWrongColorSettings();
 
 // Load smart detection settings
+import { hasScriptStorage, writeTemplateData } from './templateStorage.js';
 import { getSmartDetectionEnabled } from './settingsManager.js';
 templateManager.setSmartDetectionEnabled(getSmartDetectionEnabled());
 
@@ -961,7 +962,7 @@ async function migrateAndValidateStorage() {
         try {
           if (tmData.length > 900000) {
             // Store as chunks in LS
-            await storeDataChunked('ls', tmData, tmTimestamp);
+            storeDataChunked(tmData, tmTimestamp);
           } else {
             localStorage.setItem('bmTemplates', tmData);
             localStorage.setItem('bmTemplates_timestamp', tmTimestamp.toString());
@@ -980,24 +981,7 @@ async function migrateAndValidateStorage() {
         // localStorage is newer, update TamperMonkey
         debugLog('Syncing LS → TM...');
         try {
-          if (typeof GM !== 'undefined' && GM.setValue) {
-            if (lsData.length > 900000) {
-              // Store as chunks in TM
-              await storeDataChunked('tm', lsData, lsTimestamp);
-            } else {
-              await GM.setValue('bmTemplates', lsData);
-              await GM.setValue('bmTemplates_timestamp', lsTimestamp);
-              // Clean up any existing chunks
-              const oldChunkCount = await GM.getValue('bmTemplates_chunkCount', 0);
-              for (let i = 0; i < oldChunkCount; i++) {
-                try { await GM.deleteValue(`bmTemplates_part_${i}`); } catch (_) {}
-              }
-              try { await GM.deleteValue('bmTemplates_chunkCount'); } catch (_) {}
-            }
-          } else if (typeof GM_setValue !== 'undefined') {
-            GM_setValue('bmTemplates', lsData);
-            GM_setValue('bmTemplates_timestamp', lsTimestamp);
-          }
+          if (hasScriptStorage()) await writeTemplateData(lsData, lsTimestamp);
           debugLog('TM updated from LS');
         } catch (e) {
           console.error('❌ Failed to sync LS → TM:', e);
@@ -1040,35 +1024,19 @@ async function cleanupCorruptedStorage(storageType) {
   }
 }
 
-// Helper function to store data in chunks
-async function storeDataChunked(storageType, data, timestamp) {
+// Helper function to store data in chunks in localStorage
+function storeDataChunked(data, timestamp) {
   const CHUNK_SIZE = 900000;
   const parts = Math.ceil(data.length / CHUNK_SIZE);
-  
-  if (storageType === 'tm') {
-    if (typeof GM !== 'undefined' && GM.setValue) {
-      // Clear single key first
-      try { await GM.deleteValue('bmTemplates'); } catch (_) {}
-      await GM.setValue('bmTemplates_chunkCount', parts);
-      for (let i = 0; i < parts; i++) {
-        const slice = data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-        await GM.setValue(`bmTemplates_part_${i}`, slice);
-      }
-      await GM.setValue('bmTemplates_timestamp', timestamp);
-    }
-  } else if (storageType === 'ls') {
-    // Clear single key first
-    try { localStorage.removeItem('bmTemplates'); } catch (_) {}
-    localStorage.setItem('bmTemplates_chunkCount', String(parts));
-    for (let i = 0; i < parts; i++) {
-      const slice = data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-      localStorage.setItem(`bmTemplates_part_${i}`, slice);
-    }
-    localStorage.setItem('bmTemplates_timestamp', timestamp.toString());
+  // Clear single key first
+  try { localStorage.removeItem('bmTemplates'); } catch (_) {}
+  localStorage.setItem('bmTemplates_chunkCount', String(parts));
+  for (let i = 0; i < parts; i++) {
+    const slice = data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+    localStorage.setItem(`bmTemplates_part_${i}`, slice);
   }
+  localStorage.setItem('bmTemplates_timestamp', timestamp.toString());
 }
-
-
 
 // Load templates on startup - run migration first to ensure data consistency, then load
 migrateAndValidateStorage()
