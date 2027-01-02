@@ -640,7 +640,7 @@ export function encodePngFast(rgba, width, height) {
  * every global name goes through a proxy. Looking up "Math" once per byte made the hash of one tile take
  * 0.1 s, and up to 0.9 s after switching browser tabs, every 6 s on the main thread.
  * The same goes for every other loop over pixels: no global names inside.
- * @since 1.11.2 (Steve Marble)
+ * @since 1.12.1 (Steve Marble)
  */
 export function fnv1a(values) {
   const imul = Math.imul;
