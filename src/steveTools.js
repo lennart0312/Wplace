@@ -26,6 +26,10 @@ const ICON_CLOSE = svg('<path d="M18 6 6 18M6 6l12 12"/>');
 const ICON_REFRESH = svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>');
 const ICON_PIN = svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>');
 const ICON_CHEVRON = svg('<path d="m9 6 6 6-6 6"/>');
+const ICON_CHECK = svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>');
+const ICON_SEARCH = svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>');
+const ICON_IMAGE = svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/>');
+const ICON_ALERT = svg('<path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9.5"/>');
 const ICON_USER = svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>');
 
 /** HTML of an on/off switch. @param {string} attribute - data attribute to find it again */
@@ -161,10 +165,15 @@ function startupScan() {
   }, 2000);
 }
 
+function activeTemplateCount() {
+  const tm = ctx.templateManager;
+  return (tm.templatesArray || []).filter(t => tm.isTemplateEnabled(`${t.sortID} ${t.authorID}`)).length;
+}
+
 async function scanTemplates() {
   if (scanState.running) return;
   const tm = ctx.templateManager;
-  scanState = { running: true, done: 0, total: 0, result: null, time: 0, error: null };
+  scanState = { running: true, done: 0, total: 0, result: null, time: 0, error: null, templates: activeTemplateCount() };
   render();
   try {
     // Group the chunks of all enabled templates by tile
@@ -388,6 +397,21 @@ function render() {
 
 // ---------------------------------------------------------------- tab: Pixel Finder (feature 5)
 
+/** Centred status panel (icon, heading, one line of text, optional button) instead of a list */
+function createState({ icon, tone = '', title, text, button, onClick }) {
+  const box = document.createElement('div');
+  box.className = 'bmst-group bmst-state';
+  box.innerHTML = `<span class="bmst-state-icon ${tone}">${icon}</span><b>${escapeHTML(title)}</b><p>${escapeHTML(text)}</p>`;
+  if (button) {
+    const btn = document.createElement('button');
+    btn.className = 'bmst-btn primary';
+    btn.textContent = button;
+    btn.onclick = onClick;
+    box.appendChild(btn);
+  }
+  return box;
+}
+
 function renderFinder(body) {
   const limit = Math.max(1, parseInt(localStorage.getItem(FINDER_LIMIT_KEY) || '10', 10) || 10);
   const top = document.createElement('div');
@@ -401,22 +425,25 @@ function renderFinder(body) {
   top.querySelector('[data-act=refresh]').onclick = () => scanTemplates();
   body.appendChild(top);
 
-  // Start a scan automatically the first time (or if the last one is older than 2 minutes)
-  if (!scanState.running && !scanState.error && (!scanState.result || Date.now() - scanState.time > 120000)) {
+  // Start a scan automatically the first time (or if the last one is older than 2 minutes, or found no template and that changed)
+  if (!scanState.running && !scanState.error && (!scanState.result || Date.now() - scanState.time > 120000
+    || (!scanState.total && scanState.templates !== activeTemplateCount()))) {
     setTimeout(scanTemplates, 0);
   }
   if (scanState.running) {
-    const st = document.createElement('div');
-    st.className = 'bmst-empty';
-    st.innerHTML = `Deine Templates werden geprüft … ${scanState.done}/${scanState.total || '?'} Tiles<div class="bmst-progress"><i style="width:${scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0}%"></i></div>`;
+    const st = createState({
+      icon: ICON_SEARCH, title: 'Templates werden geprüft',
+      text: scanState.total ? `${scanState.done} von ${scanState.total} Tiles` : 'Einen Moment …'
+    });
+    st.insertAdjacentHTML('beforeend', `<div class="bmst-progress"><i style="width:${scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0}%"></i></div>`);
     body.appendChild(st);
     return;
   }
   if (scanState.error) {
-    const st = document.createElement('div');
-    st.className = 'bmst-empty';
-    st.textContent = `Scan fehlgeschlagen: ${scanState.error}. Mit dem Pfeil oben rechts versuchst du es erneut.`;
-    body.appendChild(st);
+    body.appendChild(createState({
+      icon: ICON_ALERT, tone: 'bad', title: 'Prüfung fehlgeschlagen', text: scanState.error,
+      button: 'Erneut versuchen', onClick: () => scanTemplates()
+    }));
     return;
   }
 
@@ -426,22 +453,44 @@ function renderFinder(body) {
     .filter(c => c.left > 0 && c.left < limit)
     .sort((a, b) => a.left - b.left || a.name.localeCompare(b.name));
 
-  // Diagnostics: how much data do we have?
   const tileCount = scanState.result ? scanState.total : (ctx.templateManager?.tileProgress?.size || 0);
-  const diag = document.createElement('div');
-  diag.className = 'bmst-hint bmst-oneline';
-  const when = scanState.time ? ` · ${new Date(scanState.time).toLocaleTimeString('de-DE', { 'hour': '2-digit', 'minute': '2-digit' })} Uhr` : '';
-  diag.textContent = `${all.filter(c => c.left > 0).length} von ${all.length} Farben offen · ${tileCount} ${tileCount === 1 ? 'Tile' : 'Tiles'}${when}`;
-  diag.title = 'Geprüft werden alle Tiles deiner aktiven Templates direkt bei wplace, auch Bereiche, die du nicht angeschaut hast. Offen = fehlend + falsch. Die Uhrzeit ist der Stand der letzten Prüfung.';
-  body.appendChild(diag);
+  if (tileCount === 0) {
+    const loaded = (ctx.templateManager?.templatesArray || []).length > 0;
+    body.appendChild(createState({
+      icon: ICON_IMAGE, title: loaded ? 'Kein Template aktiv' : 'Kein Template geladen',
+      text: loaded ? 'Schalte im Panel unter „Manage“ ein Template ein.' : 'Lade im Panel über „Upload Template“ ein Bild hoch.'
+    }));
+    return;
+  }
 
+  const open = all.filter(c => c.left > 0);
+  const figures = document.createElement('div');
+  figures.className = 'bmst-figures';
+  const time = scanState.time ? new Date(scanState.time).toLocaleTimeString('de-DE', { 'hour': '2-digit', 'minute': '2-digit' }) : '';
+  figures.innerHTML = `
+    <span><b>${open.length}</b> von ${all.length} Farben offen</span>
+    <span><b>${tileCount}</b> ${tileCount === 1 ? 'Tile' : 'Tiles'}</span>
+    ${time ? `<span><b>${time}</b> Uhr</span>` : ''}
+  `;
+  figures.title = 'Geprüft werden alle Tiles deiner aktiven Templates direkt bei wplace, auch Bereiche, die du nicht angeschaut hast. Offen = fehlend + falsch. Die Uhrzeit ist der Stand der letzten Prüfung.';
+  body.appendChild(figures);
+
+  if (open.length === 0) {
+    body.appendChild(createState({
+      icon: ICON_CHECK, tone: 'good', title: 'Alles erledigt',
+      text: all.length === 1 ? 'Die Farbe deines Templates ist vollständig.' : `Alle ${all.length} Farben deiner Templates sind vollständig.`
+    }));
+    return;
+  }
   if (colors.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'bmst-empty';
-    empty.textContent = tileCount === 0
-      ? 'Noch keine Tiles analysiert – Template laden und einmal über die Karte scrollen.'
-      : `Keine Farbe mit weniger als ${limit} offenen Pixeln 🎉`;
-    body.appendChild(empty);
+    const fewest = Math.min(...open.map(c => c.left));
+    const n = fewest.toLocaleString('de-DE');
+    body.appendChild(createState({
+      icon: ICON_CHECK, title: `Keine Farbe unter ${limit.toLocaleString('de-DE')} Pixeln`,
+      text: open.length === 1 ? `1 Farbe ist noch offen, mit ${n} ${fewest === 1 ? 'Pixel' : 'Pixeln'}.` : `${open.length} Farben sind noch offen, die kleinste mit ${n} ${fewest === 1 ? 'Pixel' : 'Pixeln'}.`,
+      button: 'Nächste Farbe anzeigen',
+      onClick: () => { localStorage.setItem(FINDER_LIMIT_KEY, String(fewest + 1)); render(); }
+    }));
     return;
   }
 
@@ -893,7 +942,17 @@ function injectStyles() {
     #bm-steve-tools .bmst-finder-top { margin-block:-4px -6px; }
     #bm-steve-tools .bmst-limit { white-space:nowrap; }
     #bm-steve-tools .bmst-limit input { width:56px; min-height:28px; padding:2px 4px; margin:0 2px; text-align:center; }
-    #bm-steve-tools .bmst-oneline { flex:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #bm-steve-tools .bmst-figures { flex:none; display:flex; justify-content:space-between; gap:8px; color:#cbd5e1; font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    #bm-steve-tools .bmst-figures b { color:#fff; font-size:13px; }
+    #bm-steve-tools .bmst-state { display:flex; flex-direction:column; align-items:center; gap:4px; padding:20px 16px; text-align:center; }
+    #bm-steve-tools .bmst-state > b { color:#fff; font-size:14px; }
+    #bm-steve-tools .bmst-state p { margin:0; text-wrap:balance; color:#cbd5e1; overflow-wrap:anywhere; }
+    #bm-steve-tools .bmst-state .bmst-btn { margin-top:10px; }
+    #bm-steve-tools .bmst-state .bmst-progress { width:100%; }
+    #bm-steve-tools .bmst-state-icon { display:flex; align-items:center; justify-content:center; width:36px; height:36px; margin-bottom:6px; border-radius:50%; background:rgba(33,144,237,.18); color:#60a5fa; }
+    #bm-steve-tools .bmst-state-icon svg { width:20px; height:20px; }
+    #bm-steve-tools .bmst-state-icon.good { background:rgba(34,197,94,.18); color:#4ade80; }
+    #bm-steve-tools .bmst-state-icon.bad { background:rgba(239,68,68,.18); color:#f87171; }
     #bm-steve-tools .bmst-color + .bmst-color { border-top:1px solid #334155; }
     #bm-steve-tools .bmst-color-line { display:flex; align-items:center; padding-right:4px; }
     #bm-steve-tools .bmst-color-line .bmst-icon { width:28px; height:28px; }
