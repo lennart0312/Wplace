@@ -5,6 +5,9 @@
 
 import { colorpalette } from './utils.js';
 
+// Global names are slow inside the userscript sandbox (see fnv1a in utils.js), and this runs once per pixel
+const M = Math;
+
 const DEFACE = 222 | (250 << 8) | (206 << 16); // #deface = "erase" marker of Blue Marble templates, kept as it is
 const ALPHA_MIN = 128; // less opaque pixels become transparent
 const SLICE_MS = 20; // give the page some air after this much work
@@ -31,9 +34,9 @@ for (let i = 0; i < 256; i++) {
   const c = i / 255;
   LINEAR[i] = c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92;
 }
-const length = (a, b) => Math.sqrt(a * a + b * b); // much faster than Math.hypot
+const length = (a, b) => M.sqrt(a * a + b * b); // much faster than Math.hypot
 const pow7 = (v) => { const v3 = v * v * v; return v3 * v3 * v; };
-const labCurve = (t) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+const labCurve = (t) => t > 216 / 24389 ? M.cbrt(t) : (24389 / 27 * t + 16) / 116;
 
 /** sRGB (0-255) -> CIE L*a*b* (D65) */
 export function rgbToLab(r, g, b) {
@@ -49,37 +52,37 @@ function cie94(p, q) {
   const dL = p[0] - q[0], da = p[1] - q[1], db = p[2] - q[2];
   const c1 = length(p[1], p[2]);
   const dC = c1 - length(q[1], q[2]);
-  const dH2 = Math.max(0, da * da + db * db - dC * dC);
+  const dH2 = M.max(0, da * da + db * db - dC * dC);
   const sC = 1 + 0.045 * c1, sH = 1 + 0.015 * c1;
   return dL * dL + (dC / sC) ** 2 + dH2 / (sH * sH);
 }
 
 /** CIEDE2000 distance (Sharma, Wu, Dalal 2005) */
 export function ciede2000(p, q) {
-  const rad = Math.PI / 180;
+  const rad = M.PI / 180;
   const cBar7 = pow7((length(p[1], p[2]) + length(q[1], q[2])) / 2);
-  const g = 1.5 - 0.5 * Math.sqrt(cBar7 / (cBar7 + 6103515625));
+  const g = 1.5 - 0.5 * M.sqrt(cBar7 / (cBar7 + 6103515625));
   const a1 = p[1] * g, a2 = q[1] * g;
   const c1 = length(a1, p[2]), c2 = length(a2, q[2]);
-  const hue = (b, a) => { const h = Math.atan2(b, a) / rad; return h < 0 ? h + 360 : h; };
+  const hue = (b, a) => { const h = M.atan2(b, a) / rad; return h < 0 ? h + 360 : h; };
   const h1 = c1 ? hue(p[2], a1) : 0, h2 = c2 ? hue(q[2], a2) : 0;
   let dh = 0, hm = h1 + h2;
   if (c1 * c2 !== 0) {
     dh = h2 - h1;
     if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
-    if (Math.abs(h1 - h2) > 180) hm += hm < 360 ? 360 : -360;
+    if (M.abs(h1 - h2) > 180) hm += hm < 360 ? 360 : -360;
     hm /= 2;
   }
   const dL = q[0] - p[0], dC = c2 - c1;
-  const dH = 2 * Math.sqrt(c1 * c2) * Math.sin(dh / 2 * rad);
+  const dH = 2 * M.sqrt(c1 * c2) * M.sin(dh / 2 * rad);
   const lm = (p[0] + q[0]) / 2, cm = (c1 + c2) / 2;
-  const t = 1 - 0.17 * Math.cos((hm - 30) * rad) + 0.24 * Math.cos(2 * hm * rad)
-    + 0.32 * Math.cos((3 * hm + 6) * rad) - 0.2 * Math.cos((4 * hm - 63) * rad);
+  const t = 1 - 0.17 * M.cos((hm - 30) * rad) + 0.24 * M.cos(2 * hm * rad)
+    + 0.32 * M.cos((3 * hm + 6) * rad) - 0.2 * M.cos((4 * hm - 63) * rad);
   const l50 = (lm - 50) ** 2;
-  const sL = 1 + 0.015 * l50 / Math.sqrt(20 + l50), sC = 1 + 0.045 * cm, sH = 1 + 0.015 * cm * t;
+  const sL = 1 + 0.015 * l50 / M.sqrt(20 + l50), sC = 1 + 0.045 * cm, sH = 1 + 0.015 * cm * t;
   const cm7 = pow7(cm);
-  const rT = -2 * Math.sqrt(cm7 / (cm7 + 6103515625)) * Math.sin(60 * Math.exp(-(((hm - 275) / 25) ** 2)) * rad);
-  return Math.sqrt(Math.max(0, (dL / sL) ** 2 + (dC / sC) ** 2 + (dH / sH) ** 2 + rT * (dC / sC) * (dH / sH)));
+  const rT = -2 * M.sqrt(cm7 / (cm7 + 6103515625)) * M.sin(60 * M.exp(-(((hm - 275) / 25) ** 2)) * rad);
+  return M.sqrt(M.max(0, (dL / sL) ** 2 + (dC / sC) ** 2 + (dH / sH) ** 2 + rT * (dC / sC) * (dH / sH)));
 }
 
 /** Weighted RGB distance ("redmean") */
@@ -147,9 +150,9 @@ export async function convertToPalette(data, width, height, match, dithering, is
       if ((r | (g << 8) | (b << 16)) === DEFACE) continue;
       const e = (x + 1) * 3;
       if (dithering) {
-        r = Math.max(0, Math.min(255, Math.round(r + errors[e])));
-        g = Math.max(0, Math.min(255, Math.round(g + errors[e + 1])));
-        b = Math.max(0, Math.min(255, Math.round(b + errors[e + 2])));
+        r = M.max(0, M.min(255, M.round(r + errors[e])));
+        g = M.max(0, M.min(255, M.round(g + errors[e + 1])));
+        b = M.max(0, M.min(255, M.round(b + errors[e + 2])));
       }
       const index = match(r, g, b);
       const rgb = colorpalette[index].rgb;

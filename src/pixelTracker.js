@@ -10,7 +10,7 @@
  * @since 1.1.0 (Steve Marble), persistence + offline baseline since 1.1.5
  */
 
-import { colorpalette, debugLog } from './utils.js';
+import { colorpalette, debugLog, fnv1a } from './utils.js';
 
 const MAX_EVENTS = 3000;          // Open problem events kept (oldest dropped first)
 const MAX_FIXED = 500;            // "fixed" events kept for this session only
@@ -67,9 +67,7 @@ async function dbClear() {
 
 /** FNV-1a over the packed pixels (fast enough for 1000x1000) */
 function hashPixels(u32) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < u32.length; i++) { h ^= u32[i]; h = Math.imul(h, 16777619); }
-  return (h >>> 0).toString(36) + ':' + u32.length;
+  return fnv1a(u32).toString(36) + ':' + u32.length;
 }
 
 async function decodeToU32(blob) {

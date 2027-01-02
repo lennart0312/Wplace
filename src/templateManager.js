@@ -1,6 +1,6 @@
 import { hasScriptStorage, writeTemplateData } from './templateStorage.js';
 import Template from "./Template.js";
-import { base64ToUint8, uint8ToBase64, numberToEncoded, debugLog, encodePngFast } from "./utils.js";
+import { base64ToUint8, uint8ToBase64, numberToEncoded, debugLog, encodePngFast, fnv1a } from "./utils.js";
 import { clearFrozenTileCache } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
 import { isPngWorkerReady, encodeInWorker } from "./pngWorker.js";
@@ -588,6 +588,7 @@ export default class TemplateManager {
     const crosshairRadius = enhancedSizeOn ? this.getCrosshairRadius() : 1;
     const mult = this.drawMult;
     const half = Math.floor(mult / 2);
+    const round = Math.round; // no global names in the pixel loop, see fnv1a in utils.js
 
     // Change tracking baseline: previous version of this tile (this session, or the state stored
     // the last time the page was open -> finds changes made while you were offline)
@@ -655,7 +656,7 @@ export default class TemplateManager {
             // Feature: dim / hide wrong placed pixels inside the template
             if (wrongOpacity < 1) {
               if (!displayPixels) displayPixels = new Uint8ClampedArray(realPixels);
-              displayPixels[pIdx * 4 + 3] = Math.round(pa * wrongOpacity);
+              displayPixels[pIdx * 4 + 3] = round(pa * wrongOpacity);
             }
           }
           status[rowBase + cx] = st;
@@ -932,9 +933,7 @@ export default class TemplateManager {
 
     // Cache: the same tile is picked many times in a row (key = tile + content + settings)
     const bytes = new Uint8Array(await tileBlob.arrayBuffer());
-    let hsh = 0x811c9dc5;
-    for (let i = 0; i < bytes.length; i++) { hsh ^= bytes[i]; hsh = Math.imul(hsh, 0x01000193); }
-    const cacheKey = `${tileKey}|${bytes.length}|${hsh >>> 0}|${this.getRenderSignature()}`;
+    const cacheKey = `${tileKey}|${bytes.length}|${fnv1a(bytes)}|${this.getRenderSignature()}`;
     if (!this.pickerCache) this.pickerCache = new Map();
     if (this.pickerCache.has(cacheKey)) return this.pickerCache.get(cacheKey);
 
