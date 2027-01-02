@@ -328,14 +328,17 @@ export default class ApiManager {
       return;
     }
     
-    // Convert to hours, minutes, seconds
+    // Convert to days, hours, minutes, seconds (days only from 24h on)
     const totalSeconds = Math.ceil(remainingMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
     
     let timeText = '';
-    if (hours > 0) {
+    if (days > 0) {
+      timeText = `${days}d ${hours}h ${minutes}m ${seconds}s`;
+    } else if (hours > 0) {
       timeText = `${hours}h ${minutes}m ${seconds}s`;
     } else if (minutes > 0) {
       timeText = `${minutes}m ${seconds}s`;
@@ -353,7 +356,7 @@ export default class ApiManager {
     const dateText = formatGermanDateTime(fullAt);
 
     overlay.updateInnerHTML('bm-user-fullcharge-content', 
-      `Full Charge in <b style="color: #f59e0b;">${timeText}</b> <span style="color: #6b7280; font-size: 0.9em;">(${chargesText})</span><br><span style="color: #94a3b8; font-size: 0.9em;">📅 ${dateText}</span>`
+      `Full Charge in <b style="color: #f59e0b;">${timeText}</b><br><span style="color: #94a3b8; font-size: 0.8em;">📅 ${dateText}</span> <span style="color: #6b7280; font-size: 0.8em; white-space: nowrap;">(${chargesText})</span>`
     );
     
     // Apply visibility setting
