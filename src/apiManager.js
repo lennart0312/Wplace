@@ -8,6 +8,12 @@ import TemplateManager from "./templateManager.js";
 import { numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
 import { notifyCanvasChange } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
+import { switchIcon } from "./icons.js";
+
+// wplace store: one pack costs 500 droplets and gives +30 paint charges or +5 max. charges
+const DROPLETS_PER_PACK = 500;
+const PAINT_CHARGES_PER_PACK = 30;
+const MAX_CHARGES_PER_PACK = 5;
 
 // Id per delivered tile Blob: the tile cache hands out the same Blob object for an unchanged tile,
 // so an unchanged tile keeps its id (used to skip re-uploading it to the GPU, see main.js)
@@ -26,6 +32,8 @@ export default class ApiManager {
     this.coordsTilePixel = []; // Contains the last detected tile/pixel coordinate pair requested
     this.templateCoordsTilePixel = []; // Contains the last "enabled" template coords
 
+    this.droplets = null; // Droplets of the user, null = not logged in yet
+    this.dropletsAsMaxCharges = false; // Droplets line: show max. charges instead of paint charges (not saved, every start begins with paint charges)
     this.extraColorsBitmap = null; // Unlocked premium colors, null = not logged in yet
   }
 
@@ -125,7 +133,8 @@ export default class ApiManager {
           // Log paint data for debugging
           debugLog('Steve Marble: Paint Data:', this.userPaintData);
           
-          overlay.updateInnerHTML('bm-user-droplets-content', `<b>Droplets:</b> ${new Intl.NumberFormat().format(dataJSON['droplets'])}`); // Updates the text content of the droplets field
+          this.droplets = dataJSON['droplets'];
+          this.updateDropletsDisplay(overlay); // Updates the text content of the droplets field
           try {
             const show = JSON.parse(localStorage.getItem('bmShowDroplets') ?? 'true');
             const el = document.getElementById('bm-user-droplets');
@@ -298,6 +307,35 @@ export default class ApiManager {
     }
   }
 
+  /** Update the droplets line: droplets → what they buy in the store (whole packs only), with a switch for paint / max. charges
+   * @param {Overlay} overlay - The Overlay class instance
+   * @since 1.13.0
+   */
+  updateDropletsDisplay(overlay) {
+    const format = new Intl.NumberFormat();
+    const text = `<b>Droplets:</b> ${format.format(this.droplets)}`;
+    if (!Number.isFinite(this.droplets)) {
+      overlay.updateInnerHTML('bm-user-droplets-content', text);
+      return;
+    }
+
+    const asMax = this.dropletsAsMaxCharges;
+    const packs = Math.floor(this.droplets / DROPLETS_PER_PACK);
+    const amount = format.format(packs * (asMax ? MAX_CHARGES_PER_PACK : PAINT_CHARGES_PER_PACK));
+    const title = asMax ? 'All droplets spent on Max. Charges' : 'All droplets spent on Paint Charges';
+    const switchTitle = asMax ? 'Show Paint Charges' : 'Show Max. Charges';
+
+    overlay.updateInnerHTML('bm-user-droplets-content',
+      `${text} <span style="color: #94a3b8; font-size: 0.8em; white-space: nowrap;"><span title="${title}">→ ${amount} ${asMax ? 'max. charges' : 'pixels'}</span> <button type="button" title="${switchTitle}" aria-label="${switchTitle}" style="all: unset; cursor: pointer; padding: 2px; vertical-align: -3px; line-height: 0;">${switchIcon}</button></span>`
+    );
+
+    const button = document.querySelector('#bm-user-droplets-content button');
+    if (button) button.onclick = () => {
+      this.dropletsAsMaxCharges = !this.dropletsAsMaxCharges;
+      this.updateDropletsDisplay(overlay);
+    };
+  }
+
   /** Update the full charge countdown display
    * @param {Overlay} overlay - The Overlay class instance
    * @since 1.0.0
@@ -328,14 +366,17 @@ export default class ApiManager {
       return;
     }
     
-    // Convert to hours, minutes, seconds
+    // Convert to days, hours, minutes, seconds (days only from 24h on)
     const totalSeconds = Math.ceil(remainingMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
     
     let timeText = '';
-    if (hours > 0) {
+    if (days > 0) {
+      timeText = `${days}d ${hours}h ${minutes}m ${seconds}s`;
+    } else if (hours > 0) {
       timeText = `${hours}h ${minutes}m ${seconds}s`;
     } else if (minutes > 0) {
       timeText = `${minutes}m ${seconds}s`;
@@ -353,7 +394,7 @@ export default class ApiManager {
     const dateText = formatGermanDateTime(fullAt);
 
     overlay.updateInnerHTML('bm-user-fullcharge-content', 
-      `Full Charge in <b style="color: #f59e0b;">${timeText}</b> <span style="color: #6b7280; font-size: 0.9em;">(${chargesText})</span><br><span style="color: #94a3b8; font-size: 0.9em;">📅 ${dateText}</span>`
+      `Full Charge in <b style="color: #f59e0b;">${timeText}</b><br><span style="color: #94a3b8; font-size: 0.8em;">📅 ${dateText}</span> <span style="color: #6b7280; font-size: 0.8em; white-space: nowrap;">(${chargesText})</span>`
     );
     
     // Apply visibility setting
