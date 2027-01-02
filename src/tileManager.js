@@ -3,7 +3,7 @@
  * @since 1.0.0
  */
 
-import { debugLog } from './utils.js';
+import { debugLog, fnv1a } from './utils.js';
 import { getTileRefreshPaused, saveTileRefreshPaused, getSmartTileCacheEnabled, saveSmartTileCacheEnabled } from './settingsManager.js';
 
 /** Global state for tile refresh pausing */
@@ -83,9 +83,7 @@ function initializeSmartTileCache() {
 async function hashBlob(blob) {
   try {
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    let h = 0x811c9dc5;
-    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193); }
-    return `${bytes.length}_${(h >>> 0).toString(36)}`;
+    return `${bytes.length}_${fnv1a(bytes).toString(36)}`;
   } catch (_) { return `${blob?.size}_${blob?.type}`; }
 }
 

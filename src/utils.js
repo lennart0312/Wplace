@@ -633,3 +633,19 @@ export function encodePngFast(rgba, width, height) {
   dv.setUint32(p, (crc32(out, iendStart, p) ^ 0xFFFFFFFF) >>> 0); p += 4;
   return new Blob([out], { type: 'image/png' });
 }
+
+
+/** FNV-1a hash of a typed array (unsigned number).
+ * Math.imul is taken out of the loop on purpose: userscript managers run the script in a sandbox where
+ * every global name goes through a proxy. Looking up "Math" once per byte made the hash of one tile take
+ * 0.1 s, and up to 0.9 s after switching browser tabs, every 6 s on the main thread.
+ * The same goes for every other loop over pixels: no global names inside.
+ * @since 1.11.2 (Steve Marble)
+ */
+export function fnv1a(values) {
+  const imul = Math.imul;
+  const length = values.length;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < length; i++) h = imul(h ^ values[i], 0x01000193);
+  return h >>> 0;
+}
