@@ -8,6 +8,12 @@ import TemplateManager from "./templateManager.js";
 import { numberToEncoded, serverTPtoDisplayTP, debugLog, formatGermanDateTime } from "./utils.js";
 import { notifyCanvasChange } from "./tileManager.js";
 import pixelTracker from "./pixelTracker.js";
+import { switchIcon } from "./icons.js";
+
+// wplace store: one pack costs 500 droplets and gives +30 paint charges or +5 max. charges
+const DROPLETS_PER_PACK = 500;
+const PAINT_CHARGES_PER_PACK = 30;
+const MAX_CHARGES_PER_PACK = 5;
 
 // Id per delivered tile Blob: the tile cache hands out the same Blob object for an unchanged tile,
 // so an unchanged tile keeps its id (used to skip re-uploading it to the GPU, see main.js)
@@ -26,6 +32,8 @@ export default class ApiManager {
     this.coordsTilePixel = []; // Contains the last detected tile/pixel coordinate pair requested
     this.templateCoordsTilePixel = []; // Contains the last "enabled" template coords
 
+    this.droplets = null; // Droplets of the user, null = not logged in yet
+    this.dropletsAsMaxCharges = false; // Droplets line: show max. charges instead of paint charges (not saved, every start begins with paint charges)
     this.extraColorsBitmap = null; // Unlocked premium colors, null = not logged in yet
   }
 
@@ -125,7 +133,8 @@ export default class ApiManager {
           // Log paint data for debugging
           debugLog('Steve Marble: Paint Data:', this.userPaintData);
           
-          overlay.updateInnerHTML('bm-user-droplets-content', `<b>Droplets:</b> ${new Intl.NumberFormat().format(dataJSON['droplets'])}`); // Updates the text content of the droplets field
+          this.droplets = dataJSON['droplets'];
+          this.updateDropletsDisplay(overlay); // Updates the text content of the droplets field
           try {
             const show = JSON.parse(localStorage.getItem('bmShowDroplets') ?? 'true');
             const el = document.getElementById('bm-user-droplets');
@@ -296,6 +305,35 @@ export default class ApiManager {
         if (el) el.style.display = show ? '' : 'none';
       } catch(_) {}
     }
+  }
+
+  /** Update the droplets line: droplets → what they buy in the store (whole packs only), with a switch for paint / max. charges
+   * @param {Overlay} overlay - The Overlay class instance
+   * @since 1.13.0
+   */
+  updateDropletsDisplay(overlay) {
+    const format = new Intl.NumberFormat();
+    const text = `<b>Droplets:</b> ${format.format(this.droplets)}`;
+    if (!Number.isFinite(this.droplets)) {
+      overlay.updateInnerHTML('bm-user-droplets-content', text);
+      return;
+    }
+
+    const asMax = this.dropletsAsMaxCharges;
+    const packs = Math.floor(this.droplets / DROPLETS_PER_PACK);
+    const amount = format.format(packs * (asMax ? MAX_CHARGES_PER_PACK : PAINT_CHARGES_PER_PACK));
+    const title = asMax ? 'All droplets spent on Max. Charges' : 'All droplets spent on Paint Charges';
+    const switchTitle = asMax ? 'Show Paint Charges' : 'Show Max. Charges';
+
+    overlay.updateInnerHTML('bm-user-droplets-content',
+      `${text} <span style="color: #94a3b8; font-size: 0.8em; white-space: nowrap;"><span title="${title}">→ ${amount} ${asMax ? 'max. charges' : 'pixels'}</span> <button type="button" title="${switchTitle}" aria-label="${switchTitle}" style="all: unset; cursor: pointer; padding: 2px; vertical-align: -3px; line-height: 0;">${switchIcon}</button></span>`
+    );
+
+    const button = document.querySelector('#bm-user-droplets-content button');
+    if (button) button.onclick = () => {
+      this.dropletsAsMaxCharges = !this.dropletsAsMaxCharges;
+      this.updateDropletsDisplay(overlay);
+    };
   }
 
   /** Update the full charge countdown display
